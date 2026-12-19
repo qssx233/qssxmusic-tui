@@ -1,0 +1,1434 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+  <meta name="theme-color" content="#5B4BC4">
+  <!-- 内联 favicon：以前没声明，浏览器每次都去请求 /favicon.ico → 404，控制台一直飘红 -->
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%235B4BC4'/%3E%3Cpath d='M13 8v14a4 4 0 1 1-2-3.5V11l10-2v11a4 4 0 1 1-2-3.5V7z' fill='white'/%3E%3C/svg%3E">
+  <title>网易云音乐 · 本地下载器</title>
+  <link rel="stylesheet" href="/style.css?v=20261219b">
+  <script>
+    /* 开屏不闪：
+       1) 日间/深色在 CSS 解析完就定下来（以前是 app.js 末尾才设 data-theme，深色用户会先看到一帧白）
+       2) 上次用的配色方案把整张令牌表缓存在 localStorage，这里先用缓存涂一遍，
+          真正的方案名与令牌随后由 /api/config + /api/web-themes 校准（正常情况一模一样，不会有二次变化）。
+       内联脚本必须在这里：放到 body 末尾就会先画出默认配色再跳变。 */
+    (function () {
+      var root = document.documentElement;
+      try {
+        var mode = localStorage.getItem('theme');
+        if (mode !== 'dark' && mode !== 'light') {
+          mode = (window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches) ? 'dark' : 'light';
+        }
+        root.dataset.theme = mode;
+        // 玻璃强度同理：先用上次的档位，随后由 /api/config 校准
+        var glass = localStorage.getItem('glassLevel');
+        if (glass === 'solid' || glass === 'soft' || glass === 'standard' || glass === 'clear') root.dataset.glass = glass;
+        var raw = localStorage.getItem('webSchemeTokens');
+        if (!raw) return;
+        var cache = JSON.parse(raw);
+        var tokens = cache && cache.tokens && cache.tokens[mode];
+        if (!tokens) return;
+        for (var k in tokens) {
+          if (Object.prototype.hasOwnProperty.call(tokens, k)) root.style.setProperty(k, tokens[k]);
+        }
+        if (cache.name) root.dataset.scheme = cache.name;
+      } catch (e) { /* 隐私模式 / 旧缓存：交给 app.js */ }
+    })();
+  </script>
+</head>
+<body>
+
+  <!-- ===== Material Symbols 图标精灵 ===== -->
+  <svg class="md-sprite" aria-hidden="true" xmlns="http://www.w3.org/2000/svg">
+    <symbol id="i-search" viewBox="0 0 24 24"><path d="M15.5 14h-.79l-.28-.27A6.47 6.47 0 0 0 16 9.5 6.5 6.5 0 1 0 9.5 16c1.61 0 3.09-.59 4.23-1.57l.27.28v.79l5 4.99L20.49 19l-4.99-5zm-6 0C7.01 14 5 11.99 5 9.5S7.01 5 9.5 5 14 7.01 14 9.5 11.99 14 9.5 14z"/></symbol>
+    <symbol id="i-link" viewBox="0 0 24 24"><path d="M3.9 12c0-1.71 1.39-3.1 3.1-3.1h4V7H7c-2.76 0-5 2.24-5 5s2.24 5 5 5h4v-1.9H7c-1.71 0-3.1-1.39-3.1-3.1zM8 13h8v-2H8v2zm9-6h-4v1.9h4c1.71 0 3.1 1.39 3.1 3.1s-1.39 3.1-3.1 3.1h-4V17h4c2.76 0 5-2.24 5-5s-2.24-5-5-5z"/></symbol>
+    <symbol id="i-library" viewBox="0 0 24 24"><path d="M4 6H2v14c0 1.1.9 2 2 2h14v-2H4V6zm16-4H8c-1.1 0-2 .9-2 2v12c0 1.1.9 2 2 2h12c1.1 0 2-.9 2-2V4c0-1.1-.9-2-2-2zm-1 9H9V9h10v2zm-4 4H9v-2h6v2zm2-8H9V5h10v2z"/></symbol>
+    <symbol id="i-music" viewBox="0 0 24 24"><path d="M12 3v10.55c-.59-.34-1.27-.55-2-.55-2.21 0-4 1.79-4 4s1.79 4 4 4 4-1.79 4-4V7h4V3h-6z"/></symbol>
+    <symbol id="i-lock" viewBox="0 0 24 24"><path d="M18 8h-1V6c0-2.76-2.24-5-5-5S7 3.24 7 6v2H6c-1.1 0-2 .9-2 2v10c0 1.1.9 2 2 2h12c1.1 0 2-.9 2-2V10c0-1.1-.9-2-2-2zm-6 9c-1.1 0-2-.9-2-2s.9-2 2-2 2 .9 2 2-.9 2-2 2zm3.1-9H8.9V6c0-1.71 1.39-3.1 3.1-3.1 1.71 0 3.1 1.39 3.1 3.1v2z"/></symbol>
+    <symbol id="i-phone" viewBox="0 0 24 24"><path d="M17 1.01L7 1c-1.1 0-2 .9-2 2v18c0 1.1.9 2 2 2h10c1.1 0 2-.9 2-2V3c0-1.1-.9-1.99-2-1.99zM17 19H7V5h10v14z"/></symbol>
+    <symbol id="i-settings" viewBox="0 0 24 24"><path d="M19.14 12.94c.04-.3.06-.61.06-.94 0-.32-.02-.64-.07-.94l2.03-1.58c.18-.14.23-.41.12-.61l-1.92-3.32c-.12-.22-.37-.29-.59-.22l-2.39.96c-.5-.38-1.03-.7-1.62-.94L14.4 2.81c-.04-.24-.24-.41-.48-.41h-3.84c-.24 0-.43.17-.47.41L9.17 5.35C8.59 5.59 8.05 5.92 7.55 6.29L5.15 5.33c-.22-.08-.47 0-.59.22L2.64 8.87c-.12.21-.08.47.12.61l2.03 1.58c-.05.3-.09.63-.09.94s.02.64.07.94l-2.03 1.58c-.18.14-.23.41-.12.61l1.92 3.32c.12.22.37.29.59.22l2.39-.96c.5.38 1.03.7 1.62.94l.36 2.54c.05.24.24.41.48.41h3.84c.24 0 .43-.17.47-.41l.36-2.54c.59-.24 1.13-.56 1.62-.94l2.39.96c.22.08.47 0 .59-.22l1.92-3.32c.12-.22.07-.47-.12-.61l-2.01-1.58zM12 15.6c-1.98 0-3.6-1.62-3.6-3.6s1.62-3.6 3.6-3.6 3.6 1.62 3.6 3.6-1.62 3.6-3.6 3.6z"/></symbol>
+    <symbol id="i-download" viewBox="0 0 24 24"><path d="M19 9h-4V3H9v6H5l7 7 7-7zM5 18v2h14v-2H5z"/></symbol>
+    <symbol id="i-select-all" viewBox="0 0 24 24"><path d="M3 5h2V3c-1.1 0-2 .9-2 2zm0 8h2v-2H3v2zm0 8h2v-2H3v2zm4 0h2v-2H7v2zM3 9v2h2V9H3zm4 2h2V9H7v2zm6-8h-2v2h2V3zm4 0h-2v2h2V3zm2 0v2h2c0-1.1-.9-2-2-2zm-8 16h2v-2h-2v2zm8 0h2v-2h-2v2zm0-8h2v-2h-2v2zm0-6h2V5h-2v2zm-4 6h2v-2h-2v2zm8 0h2v-2h-2v2zM7 5h2V3H7v2zm12 14h2v-2h-2v2z"/></symbol>
+    <symbol id="i-select-none" viewBox="0 0 24 24"><path d="M19 5v14H5V5h14m0-2H5c-1.1 0-2 .9-2 2v14c0 1.1.9 2 2 2h14c1.1 0 2-.9 2-2V5c0-1.1-.9-2-2-2z"/></symbol>
+    <symbol id="i-refresh" viewBox="0 0 24 24"><path d="M17.65 6.35C16.2 4.9 14.21 4 12 4c-4.42 0-7.99 3.58-7.99 8s3.57 8 7.99 8c3.73 0 6.84-2.55 7.73-6h-2.08c-.82 2.33-3.04 4-5.65 4-3.31 0-6-2.69-6-6s2.69-6 6-6c1.66 0 3.14.69 4.22 1.78L13 11h7V4l-2.35 2.35z"/></symbol>
+    <symbol id="i-close" viewBox="0 0 24 24"><path d="M19 6.41L17.59 5 12 10.59 6.41 5 5 6.41 10.59 12 5 17.59 6.41 19 12 13.41 17.59 19 19 17.59 13.41 12z"/></symbol>
+    <symbol id="i-pack" viewBox="0 0 24 24"><path d="M20 6h-4V4c0-1.11-.89-2-2-2h-4c-1.11 0-2 .89-2 2v2H4c-1.11 0-1.99.89-1.99 2L2 19c0 1.11.89 2 2 2h16c1.11 0 2-.89 2-2V8c0-1.11-.89-2-2-2zm-6 0h-4V4h4v2z"/></symbol>
+    <symbol id="i-queue" viewBox="0 0 24 24"><path d="M15 6H3v2h12V6zm0 4H3v2h12v-2zM3 12v2h8v-2H3zm12-2c-2.21 0-4 1.79-4 4s1.79 4 4 4 4-1.79 4-4-1.79-4-4-4zm0 6c-1.1 0-2-.9-2-2s.9-2 2-2 2 .9 2 2-.9 2-2 2z"/></symbol>
+    <symbol id="i-folder" viewBox="0 0 24 24"><path d="M10 4H4c-1.1 0-1.99.9-1.99 2L2 18c0 1.1.9 2 2 2h16c1.1 0 2-.9 2-2V8c0-1.1-.9-2-2-2h-8l-2-2z"/></symbol>
+    <symbol id="i-heart" viewBox="0 0 24 24"><path d="M12 21.35l-1.45-1.32C5.4 15.36 2 12.28 2 8.5 2 5.42 4.42 3 7.5 3c1.74 0 3.41.81 4.5 2.09C13.09 3.81 14.76 3 16.5 3 19.58 3 22 5.42 22 8.5c0 3.78-3.4 6.86-8.55 11.54L12 21.35z"/></symbol>
+    <symbol id="i-today" viewBox="0 0 24 24"><path d="M19 3h-1V1h-2v2H8V1H6v2H5c-1.11 0-1.99.9-1.99 2L3 19c0 1.1.89 2 2 2h14c1.1 0 2-.9 2-2V5c0-1.1-.9-2-2-2zm0 16H5V8h14v11zM7 10h5v5H7z"/></symbol>
+    <symbol id="i-add" viewBox="0 0 24 24"><path d="M19 13h-6v6h-2v-6H5v-2h6V5h2v6h6v2z"/></symbol>
+    <symbol id="i-logout" viewBox="0 0 24 24"><path d="M17 7l-1.41 1.41L18.17 11H8v2h10.17l-2.58 2.58L17 17l5-5zM4 5h8V3H4c-1.1 0-2 .9-2 2v14c0 1.1.9 2 2 2h8v-2H4V5z"/></symbol>
+    <symbol id="i-qr" viewBox="0 0 24 24"><path d="M3 3h8v8H3V3zm2 2v4h4V5H5zM3 13h8v8H3v-8zm2 2v4h4v-4H5zM13 3h8v8h-8V3zm2 2v4h4V5h-4zm2 9h2v2h-2v-2zm-2 2h2v2h-2v-2zm4 0h2v2h-2v-2zm-2 2h2v2h-2v-2zm4 0h2v2h-2v-2zM13 17h4v2h-4v-2z"/></symbol>
+    <symbol id="i-bili" viewBox="0 0 24 24"><path d="M7.5 2.6 10.4 5.5h3.2l2.9-2.9 1.5 1.5-1.4 1.4H19a2 2 0 0 1 2 2v10.5a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7.5a2 2 0 0 1 2-2h2.4L6 4.1 7.5 2.6zM5 7.5v10.5h14V7.5H5zm2.6 3.2h4.2v4.8H7.6v-4.8zm6 0h2.2v2.2h-2.2v-2.2zm0 3h2.2v2.2h-2.2v-2.2z"/></symbol>
+    <symbol id="i-edit" viewBox="0 0 24 24"><path d="M3 17.25V21h3.75L17.81 9.94l-3.75-3.75L3 17.25zM20.71 7.04a1 1 0 0 0 0-1.41l-2.34-2.34a1 1 0 0 0-1.41 0l-1.83 1.83 3.75 3.75 1.83-1.83z"/></symbol>
+    <symbol id="i-tag" viewBox="0 0 24 24"><path d="M21.41 11.58l-9-9A2 2 0 0 0 11 2H4a2 2 0 0 0-2 2v7a2 2 0 0 0 .59 1.41l9 9A2 2 0 0 0 13 22a2 2 0 0 0 1.41-.59l7-7A2 2 0 0 0 22 13a2 2 0 0 0-.59-1.42zM6.5 8A1.5 1.5 0 1 1 8 6.5 1.5 1.5 0 0 1 6.5 8z"/></symbol>
+    <symbol id="i-error" viewBox="0 0 24 24"><path d="M12 2 1 21h22L12 2zm1 14h-2v2h2v-2zm0-8h-2v6h2V8z"/></symbol>
+  </svg>
+
+  <!-- 环境底图（JS 会加载随机图，作为 Material You 环境色底纹） -->
+  <div class="ambient" id="bg"></div>
+  <div class="ambient-scrim"></div>
+
+  <div class="md-app">
+    <!-- ===== 顶部应用栏 ===== -->
+    <header class="md-topbar">
+      <div class="md-topbar__lead">
+        <div class="md-brand-icon"><svg class="ic"><use href="#i-music"/></svg></div>
+        <div class="md-brand-text">
+          <h1>网易云音乐 <span>本地下载器</span></h1>
+          <p>搜索 · 整专辑 · 批量下载 · UNM 解锁</p>
+        </div>
+      </div>
+      <div class="md-topbar__actions">
+        <span class="status-dot clickable" id="healthDot" role="button" tabindex="0" title="正在检测 UNM 连接…（点击查看详情）"></span>
+        <button class="md-iconbtn md-iconbtn--tonal theme-toggle" id="btnTheme" title="切换深色模式">🌙</button>
+        <button class="md-chip md-chip--account" id="loginBadge" title="账号管理">未检测登录</button>
+        <span class="md-vdivider"></span>
+        <button class="md-iconbtn" id="btnLibrary" title="音乐库"><svg class="ic"><use href="#i-library"/></svg></button>
+        <button class="md-iconbtn" id="btnMy" title="我的音乐"><svg class="ic"><use href="#i-music"/></svg></button>
+        <button class="md-iconbtn" id="btnNcm" title="NCM 解密"><svg class="ic"><use href="#i-lock"/></svg></button>
+        <button class="md-iconbtn" id="btnBili" title="B 站音乐（收藏夹 / 下载 / 元数据）"><svg class="ic"><use href="#i-bili"/></svg></button>
+        <button class="md-iconbtn" id="btnErrors" title="错误日志（下载失败的歌）"><svg class="ic"><use href="#i-error"/></svg></button>
+        <button class="md-iconbtn" id="btnMobile" title="手机访问"><svg class="ic"><use href="#i-phone"/></svg></button>
+        <button class="md-iconbtn" id="btnSettings" title="设置"><svg class="ic"><use href="#i-settings"/></svg></button>
+      </div>
+    </header>
+
+    <!-- ===== 主体：导航轨道 + 内容 ===== -->
+    <div class="md-body">
+      <nav class="md-nav" id="bottomNav" aria-label="主导航">
+        <button data-target="top" class="active">
+          <span class="md-nav__indicator"><svg class="ic"><use href="#i-search"/></svg></span>
+          <span class="md-nav__label">搜索</span>
+        </button>
+        <button data-target="queue">
+          <span class="md-nav__indicator"><svg class="ic"><use href="#i-queue"/></svg></span>
+          <span class="md-nav__label">队列</span>
+        </button>
+        <button data-target="library">
+          <span class="md-nav__indicator"><svg class="ic"><use href="#i-library"/></svg></span>
+          <span class="md-nav__label">音乐库</span>
+        </button>
+        <button data-target="settings">
+          <span class="md-nav__indicator"><svg class="ic"><use href="#i-settings"/></svg></span>
+          <span class="md-nav__label">设置</span>
+        </button>
+      </nav>
+
+      <main class="md-main">
+        <!-- 搜索卡片 -->
+        <section class="md-card main-panel">
+          <div class="search-block">
+            <div class="md-section-head">
+              <div>
+                <h2 class="md-title-large">发现音乐</h2>
+                <p class="md-body-medium md-on-surface-variant">搜索歌曲、专辑，或粘贴链接整张扒下来</p>
+              </div>
+            </div>
+            <div class="source-bar">
+              <span class="source-label">搜索平台</span>
+              <div class="src-switch" id="srcSwitch" role="tablist" aria-label="搜索平台">
+                <button type="button" class="src-btn active" data-src="netease" role="tab" aria-selected="true">网易云</button>
+                <button type="button" class="src-btn" data-src="qq" role="tab" aria-selected="false">QQ音乐</button>
+                <button type="button" class="src-btn" data-src="kugou" role="tab" aria-selected="false">酷狗</button>
+                <button type="button" class="src-btn" data-src="kuwo" role="tab" aria-selected="false">酷我</button>
+                <button type="button" class="src-btn" data-src="qishui" role="tab" aria-selected="false">汽水</button>
+                <button type="button" class="src-btn" data-src="migu" role="tab" aria-selected="false">咪咕</button>
+                <button type="button" class="src-btn" data-src="deezer" role="tab" aria-selected="false">Deezer</button>
+                <button type="button" class="src-btn" data-src="audius" role="tab" aria-selected="false">Audius</button>
+              </div>
+              <span class="source-tip" id="sourceTip">支持单曲、专辑、歌单和歌手搜索</span>
+            </div>
+            <div class="tabs" id="searchTabs" role="tablist">
+              <button class="tab active" data-type="1" role="tab">单曲</button>
+              <button class="tab" data-type="10" role="tab">专辑</button>
+              <button class="tab" data-type="1000" role="tab">歌单</button>
+              <button class="tab" data-type="100" role="tab">歌手</button>
+            </div>
+            <div class="search-row">
+              <div class="md-field md-field--outlined md-field--lead-icon">
+                <svg class="ic md-field__icon"><use href="#i-search"/></svg>
+                <input type="text" id="searchInput" placeholder="输入歌曲 / 专辑 / 歌单 / 歌手关键词" autocomplete="off">
+                <label for="searchInput">搜索关键词</label>
+              </div>
+              <button class="md-btn md-btn--filled" id="btnSearch"><svg class="ic"><use href="#i-search"/></svg><span>搜索</span></button>
+            </div>
+            <div class="resolve-row">
+              <div class="md-field md-field--outlined md-field--lead-icon">
+                <svg class="ic md-field__icon"><use href="#i-link"/></svg>
+                <input type="text" id="linkInput" placeholder="粘贴网易云链接，可多条（空格 / 换行分隔）">
+                <label for="linkInput">解析链接</label>
+              </div>
+              <button class="md-btn md-btn--tonal" id="btnResolve"><svg class="ic"><use href="#i-link"/></svg><span>解析</span></button>
+            </div>
+          </div>
+
+          <div class="crumb-bar" id="crumbBar" style="display:none"></div>
+
+          <div class="result-head">
+            <div class="result-head__text">
+              <h2 class="md-title-medium" id="resultTitle">搜索结果</h2>
+              <span class="md-body-small md-on-surface-variant" id="resultMeta">先搜索，或直接粘贴专辑 / 歌单链接</span>
+            </div>
+            <div class="result-actions" id="listActions" style="display:none">
+              <label class="dl-picker">下载源
+                <select id="downloadSource" class="source-select source-select--sm" title="指定后按歌名 + 歌手在该音源自动匹配并下载">
+                  <option value="auto">自动匹配</option>
+                  <option value="netease">网易云</option>
+                  <option value="unm">UNM 换源</option>
+                  <option value="24bit">24bit 高解析</option>
+                  <option value="rezenonance">ReZenOnance 24bit</option>
+                  <option value="gdstudio">GD Studio 多音源</option>
+                  <option value="lxsource">洛雪音源</option>
+                </select>
+              </label>
+              <label class="dl-picker">音质
+                <select id="downloadQuality" class="source-select source-select--sm" title="选择比已存歌曲更高的音质时会直接覆盖原文件">
+                  <option value="">跟随设置</option>
+                  <option value="standard">标准 128k</option>
+                  <option value="exhigh">极高 320k</option>
+                  <option value="lossless">无损 FLAC</option>
+                  <option value="hires">Hi-Res</option>
+                  <option value="jymaster">母带</option>
+                </select>
+              </label>
+              <button class="md-btn md-btn--text md-btn--sm" id="btnSelectAll"><svg class="ic"><use href="#i-select-all"/></svg>全选</button>
+              <button class="md-btn md-btn--text md-btn--sm" id="btnSelectNone"><svg class="ic"><use href="#i-select-none"/></svg>全不选</button>
+              <span class="sel-count" id="selCount">已选 0 首</span>
+              <button class="md-btn md-btn--filled" id="btnDownload"><svg class="ic"><use href="#i-download"/></svg>下载选中</button>
+            </div>
+          </div>
+
+          <div class="list" id="resultList">
+            <div class="empty">
+              <div class="empty-icon"><svg class="ic"><use href="#i-music"/></svg></div>
+              <p>这里空空的 —— 搜点什么吧</p>
+              <p class="empty-sub">也可以粘贴一个专辑 / 歌单链接，整张扒下来</p>
+            </div>
+          </div>
+        </section>
+
+        <!-- 侧栏 -->
+        <aside class="md-aside">
+          <section class="md-card side-section">
+            <div class="md-side-head">
+              <svg class="ic"><use href="#i-queue"/></svg>
+              <h3>下载队列</h3>
+              <button class="queue-dbg" id="btnOpenDebug" title="后端日志 / 调试信息（排查问题用）">🐞 日志</button>
+            </div>
+            <div class="queue-head-row">
+              <div class="queue-summary md-body-medium md-on-surface-variant" id="queueSummary">准备就绪</div>
+              <button class="queue-clear" id="btnClearDone" hidden>清除已完成</button>
+            </div>
+            <!-- 一个下载任务一张卡片：后建的任务不会覆盖前面的（后台可能同时在跑多个） -->
+            <div class="task-cards" id="taskCards"></div>
+            <div class="task-log" id="taskLog"></div>
+            <div class="queue-empty" aria-hidden="true">
+              <div class="qe-icon"><svg class="ic"><use href="#i-download"/></svg></div>
+              <p>队列空闲</p>
+              <span>选好歌曲点「下载选中」，<br>进度和结果会出现在这里</span>
+            </div>
+            <div class="save-hint" id="saveHint">
+              <div class="sh-title">✓ 下载完成，保存到手机？</div>
+              <div class="sh-btns">
+                <button class="md-btn md-btn--filled md-btn--sm" id="btnPackTask"><svg class="ic"><use href="#i-pack"/></svg>打包本次任务</button>
+              </div>
+            </div>
+          </section>
+
+          <section class="md-card side-section">
+            <div class="md-side-head">
+              <svg class="ic"><use href="#i-folder"/></svg>
+              <h3>已下载文件</h3>
+            </div>
+            <div class="pack-bar">
+              <button class="md-btn md-btn--outlined md-btn--sm" id="btnRefreshFiles"><svg class="ic"><use href="#i-refresh"/></svg>刷新</button>
+              <button class="md-btn md-btn--tonal md-btn--sm" id="btnPackAll"><svg class="ic"><use href="#i-pack"/></svg>全部打包</button>
+            </div>
+            <div class="file-list" id="fileList"><div class="hint md-body-small md-on-surface-variant">还没有文件</div></div>
+          </section>
+        </aside>
+      </main>
+    </div>
+  </div>
+
+  <!-- ===== 设置对话框 ===== -->
+  <div class="md-dialog-wrap" id="settingsModal" style="display:none">
+    <div class="md-scrim" data-close="settingsModal"></div>
+    <div class="md-dialog md-dialog--wide settings-dialog" role="dialog" aria-modal="true">
+      <div class="md-dialog__head">
+        <div class="md-dialog__title"><svg class="ic"><use href="#i-settings"/></svg><h2>设置</h2></div>
+        <button class="md-iconbtn md-iconbtn--sm" id="btnCloseSettings" aria-label="关闭"><svg class="ic"><use href="#i-close"/></svg></button>
+      </div>
+      <div class="settings-layout">
+        <nav class="settings-nav" aria-label="设置分类">
+          <button type="button" class="settings-nav__item active" data-section="general"><span class="sn-dot"></span>常规</button>
+          <button type="button" class="settings-nav__item" data-section="appearance"><span class="sn-dot"></span>外观</button>
+          <button type="button" class="settings-nav__item" data-section="download"><span class="sn-dot"></span>下载策略</button>
+          <button type="button" class="settings-nav__item" data-section="source"><span class="sn-dot"></span>音源与代理</button>
+          <button type="button" class="settings-nav__item" data-section="metadata"><span class="sn-dot"></span>元数据与歌词</button>
+          <button type="button" class="settings-nav__item" data-section="preview"><span class="sn-dot"></span>试听</button>
+          <button type="button" class="settings-nav__item" data-section="listen"><span class="sn-dot"></span>一起听</button>
+          <button type="button" class="settings-nav__item" data-section="advanced"><span class="sn-dot"></span>高级</button>
+        </nav>
+        <div class="md-dialog__body settings-body">
+          <section class="settings-section" data-section="appearance">
+            <div class="settings-section__head"><h3>外观</h3><p>配色方案只影响网页；日间 / 深色照旧用右上角 🌙 切换，每套方案两种模式都有</p></div>
+            <div class="form-item">
+              <label>配色方案 <span class="tip">点一下即生效并保存；换回默认点「Material 紫」</span></label>
+              <div class="scheme-grid" id="webSchemeGrid"></div>
+              <div class="tip" id="webSchemeHint">方案来自 lib/web-themes.js，和 CLI 面板用的是同一批预设。</div>
+            </div>
+            <div class="form-item">
+              <label>玻璃强度 <span class="tip">面板越透越能看见背景图；「实心」关掉毛玻璃，最省性能</span></label>
+              <div class="glass-grid" id="glassGrid"></div>
+              <div class="tip">背景图来自在线随机图接口，加载失败时用纯色渐变兜底（不影响任何功能）。</div>
+            </div>
+            <!-- 动态封面（Apple Music 动态专辑图 / Spotify Canvas） -->
+            <div class="form-item">
+              <label>动态封面 <span class="tip">试听条上那张封面会动起来；点封面看大图</span></label>
+              <label class="checkline"><input type="checkbox" id="cfgDynCover"><span>下载完成后自动抓取动态封面</span></label>
+              <label class="checkline"><input type="checkbox" id="cfgDynAlbum"><span>整专辑下载时自动抓（不受上面开关限制）</span></label>
+              <div class="form-row">
+                <div class="form-item">
+                  <label>来源 <span class="tip">auto 按 Spotify → Apple → 本地 依次试</span></label>
+                  <select id="cfgDynProvider">
+                    <option value="auto">自动（Spotify → Apple → 本地）</option>
+                    <option value="spotify">Spotify Canvas</option>
+                    <option value="apple">Apple Music 动态专辑图</option>
+                    <option value="local">只用本地视频</option>
+                  </select>
+                </div>
+                <div class="form-item">
+                  <label>画质 <span class="tip">高 = crf 20 / 640px，细节更实；标准 = 快、省 CPU</span></label>
+                  <select id="cfgDynQuality">
+                    <option value="high">高（crf 20 / 640px）</option>
+                    <option value="std">标准（crf 24 / 更快）</option>
+                  </select>
+                </div>
+                <div class="form-item">
+                  <label>抓取代理 <span class="tip">国内直连一般连不上，填 Clash 之类</span></label>
+                  <input type="text" id="cfgDynProxy" placeholder="http://127.0.0.1:7890">
+                </div>
+              </div>
+              <label class="checkline"><input type="checkbox" id="cfgDynBoth"><span>一次抓两版（Apple + Spotify 并存，目录里生成「切换动态封面.cmd」）</span></label>
+              <div class="form-row">
+                <div class="form-item">
+                  <label>主文件用哪版 <span class="tip">播放器只认 &lt;同名&gt;.cover.mp4，这就是它指向的那版</span></label>
+                  <select id="cfgDynPrefer">
+                    <option value="apple">Apple</option>
+                    <option value="spotify">Spotify</option>
+                  </select>
+                </div>
+                <div class="form-item">
+                  <label>省磁盘</label>
+                  <label class="checkline"><input type="checkbox" id="cfgDynDedupe"><span>同封面只占一份（硬链接）</span></label>
+                </div>
+              </div>              <label class="checkline"><input type="checkbox" id="cfgDynPreview"><span>试听时也顺手抓一份（不阻塞播放）</span></label>
+              <div class="form-item">
+                <label>Spotify sp_dc <span class="tip">点右边按钮 → 弹出的浏览器里登录一次就行</span></label>
+                <div class="form-row">
+                  <div class="form-item" style="flex:1">
+                    <input type="password" id="cfgDynSpDc" placeholder="留空 = 不抓 Spotify">
+                  </div>
+                  <button type="button" class="md-btn md-btn--tonal md-btn--sm" id="btnDynLoginSpotify" style="flex:0 0 auto">登录并自动抓取</button>
+                </div>
+              </div>
+              <div class="form-item">
+                <label>Apple Music developer token <span class="tip">点按钮 → 在浏览器里随便播一首歌，token 会自动抓回来</span></label>
+                <div class="form-row">
+                  <div class="form-item" style="flex:1">
+                    <input type="password" id="cfgDynApple" placeholder="eyJ…">
+                  </div>
+                  <button type="button" class="md-btn md-btn--tonal md-btn--sm" id="btnDynLoginApple" style="flex:0 0 auto">登录并自动抓取</button>
+                </div>
+              </div>
+              <div class="tip" id="cfgDynHint">没有凭证也能用：把视频放到音频旁边命名成「歌曲名.cover.mp4」，或抓到后手动塞链接。</div>
+            </div>
+          </section>
+          <section class="settings-section active" data-section="general">
+            <div class="settings-section__head"><h3>常规</h3><p>登录态与基础下载参数</p></div>
+            <div class="form-item">
+              <label>Cookie <span class="tip">推荐右上角「账号 → 扫码登录」自动获取，或手动粘贴</span></label>
+              <textarea id="cfgCookie" rows="3" placeholder="MUSIC_U=xxxx; __csrf=xxxx; ..."></textarea>
+            </div>
+            <div class="form-row">
+              <div class="form-item">
+                <label>默认音质</label>
+                <select id="cfgQuality">
+                  <option value="standard">标准 128k</option>
+                  <option value="exhigh">极高 320k</option>
+                  <option value="lossless">无损 FLAC</option>
+                  <option value="hires">Hi-Res</option>
+                  <option value="jymaster">超清母带</option>
+                </select>
+              </div>
+              <div class="form-item">
+                <label>输出码率 <span class="tip">0=保留原始音质；填 128 则统一压成 128k MP3（约 3~4MB/首）</span></label>
+                <input type="number" id="cfgOutputBitrate" min="0" max="320" step="32" value="0" placeholder="0">
+              </div>
+              <div class="form-item">
+                <label>并发数</label>
+                <input type="number" id="cfgConcurrency" min="1" max="16" value="4">
+              </div>
+              <div class="form-item">
+                <label>网页端口 <span class="tip">0=用默认（CLI 5273 / 裸跑 8088）；重启后生效</span></label>
+                <input type="number" id="cfgAppPort" min="0" max="65535" value="0" placeholder="0">
+              </div>
+            </div>
+            <div class="form-item">
+              <label>下载目录 <span class="tip">绝对路径</span></label>
+              <input type="text" id="cfgDir" placeholder="留空使用默认 output 目录">
+            </div>
+            <div class="form-item">
+              <label>文件名模板</label>
+              <input type="text" id="cfgTemplate" placeholder="{artist} - {title}">
+              <div class="tip">可用变量：{index} {title} {artist} {album} {id}</div>
+            </div>
+          </section>
+
+          <section class="settings-section" data-section="download">
+            <div class="settings-section__head"><h3>下载策略</h3><p>决定重复下载和音质降级的行为</p></div>
+            <div class="form-item">
+              <label class="checkline"><input type="checkbox" id="cfgOverwrite"> 同名文件覆盖</label>
+            </div>
+            <div class="form-item">
+              <label class="checkline"><input type="checkbox" id="cfgSkipDownloaded"> 增量下载：跳过音乐库里已下载的歌</label>
+            </div>
+            <div class="form-item">
+              <label class="checkline"><input type="checkbox" id="cfgAutoQuality"> 音质自动降级：首选拿不到时依次退到 320k / 128k</label>
+            </div>
+            <div class="form-item">
+              <label>失败重试次数 <span class="tip">不含首次，0 为不重试</span></label>
+              <input type="number" id="cfgRetries" min="0" max="5" value="2">
+            </div>
+            <div class="form-item">
+              <label>下载后自检 <span class="tip">任务跑完对本次新增的文件查一遍标签与歌词，进度在任务卡上单独一根条</span></label>
+              <label class="checkline"><input type="checkbox" id="cfgSyncAuto"><span>自动自检（只体检，不改文件）</span></label>
+              <label class="checkline"><input type="checkbox" id="cfgSyncApply"><span>判错就修：标签用官方值覆盖、歌词换官方同步词（改前自动备份）</span></label>
+              <label class="checkline"><input type="checkbox" id="cfgSyncOffline"><span>离线快检（不联网，判不出「与官方冲突」）</span></label>
+              <div class="tip">自检用 <code>tools/song-sync.js</code>，和「歌曲自检.cmd」是同一套判定；想手动跑全库还是用它。</div>
+            </div>
+          </section>
+
+          <section class="settings-section" data-section="source">
+            <div class="settings-section__head"><h3>音源与代理</h3><p>变灰歌曲解锁与第三方换源</p></div>
+            <div class="form-item">
+              <label class="checkline"><input type="checkbox" id="cfgProxyEnabled"> 网易 API 请求走代理（搜索/歌单/详情）</label>
+              <input type="text" id="cfgProxyUrl" placeholder="http://127.0.0.1:8080">
+              <div class="tip">网易 API 请求的代理地址（通常指向 UNM 端口）；不勾选则直连</div>
+              <label class="checkline"><input type="checkbox" id="cfgProxyForSource"> 换源请求走代理（pyncmd / gdstudio / YouTube 等需 VPN 的音源）</label>
+              <input type="text" id="cfgProxySourceUrl" placeholder="留空跟随上面的地址">
+              <div class="tip">换源专用的代理地址（可与上面不同，例如这里指向 Clash 端口 127.0.0.1:7897）；留空则跟随上面的地址</div>
+            </div>
+            <div class="form-item">
+              <label class="checkline"><input type="checkbox" id="cfgUnm"> 启用 UnblockNeteaseMusic（变灰歌曲换音源）</label>
+              <div class="inline-row">
+                <input type="text" id="cfgUnmUrl" placeholder="http://127.0.0.1:8080">
+                <button class="md-btn md-btn--outlined md-btn--sm" id="btnUnmCheckFromCfg" type="button">检测连接</button>
+              </div>
+              <div class="tip" id="cfgUnmHint">UNM 服务地址，留空则跟随上面的代理地址；点「检测连接」验证</div>
+              <div class="inline-row" style="margin-top:6px">
+                <label style="margin:0">内置 UNM 代理端口</label>
+                <input type="number" id="cfgUnmProxyPort" min="1" max="65535" style="width:110px">
+              </div>
+              <div class="tip">内置 UNM 代理监听端口（默认 52100）；端口被占用会自动复用外部进程。改后需重启生效</div>
+            </div>
+            <div class="settings-group-title">24bit 高解析音源</div>
+            <div class="form-item">
+              <label class="checkline"><input type="checkbox" id="cfg24bitEnabled"> 启用 24bit.net（作为下载源 / 兜底）</label>
+              <div class="form-row">
+                <div class="form-item"><label>音质</label><select id="cfg24bitQuality"><option value="24bit-192">24bit 192kHz</option><option value="24bit-96">24bit 96kHz</option><option value="16bit">16bit 44kHz</option></select></div>
+                <div class="form-item"><label>请求超时（毫秒）</label><input type="number" id="cfg24bitTimeout" min="3000" max="60000" step="1000"></div>
+              </div>
+              <input type="text" id="cfg24bitBaseUrl" placeholder="https://www.24bit.net">
+              <input type="text" id="cfg24bitCookie" placeholder="可选：粘贴 24bit.net 登录后的 Cookie，突破匿名每日限额">
+              <div class="tip">匿名访问每日有限额；登录站点后把 Cookie 粘这里，解析详情页时才不会被限流</div>
+            </div>
+            <div class="settings-group-title">ReZenOnance 无损网关</div>
+            <div class="form-item">
+              <label class="checkline"><input type="checkbox" id="cfgRzEnabled"> 启用 ReZenOnance（Qobuz / Amazon / Tidal 无损池）</label>
+              <input type="text" id="cfgRzBaseUrl" placeholder="https://rezenonance.onrender.com">
+              <div class="tip">匿名访客每日有免费额度；自动匹配时作为高解析兜底</div>
+            </div>
+            <div class="settings-group-title">GD Studio 多音源网关</div>
+            <div class="form-item">
+              <label class="checkline"><input type="checkbox" id="cfgGdEnabled"> 启用 GD Studio（跨 netease / joox / bilibili 搜索换源）</label>
+              <input type="text" id="cfgGdBaseUrl" placeholder="https://music-api.gdstudio.xyz">
+              <input type="text" id="cfgGdSources" placeholder="netease,joox,bilibili">
+              <div class="tip">对网易云付费/无版权曲更强的兜底；需 VPN 时在「换源请求也走系统代理」里勾选</div>
+            </div>
+            <div class="form-item">
+              <label>UNM 音源优先级 <span class="tip">逗号分隔，留空用默认；可选：<span id="sourceHint"></span></span></label>
+              <input type="text" id="cfgSources" placeholder="kugou,bodian,migu,qq,kuwo">
+            </div>
+
+            <div class="settings-group-title">洛雪音源（lx-music 脚本）</div>
+            <div class="form-item">
+              <label class="checkline"><input type="checkbox" id="cfgLxEnabled"> 启用洛雪音源兜底（复用聚合音源脚本解 VIP/付费曲直链）</label>
+              <label class="checkline"><input type="checkbox" id="cfgLxSelectBest"> 下载前先并发评选所有脚本，按当前所选音质取最高档再下载</label>
+              <div class="tip">关闭上项则退回旧行为：按脚本顺序，谁先解出直链就用谁。脚本从 AnhePlayer 音源监测站挑选，只有「可用」的脚本才会真正解出直链</div>
+            </div>
+            <div class="form-item" id="lxSourcePanel">
+              <div class="lx-toolbar">
+                <button class="md-btn md-btn--outlined md-btn--sm" id="btnLxRefreshRemote" type="button">🔄 刷新监测站列表</button>
+                <span class="tip" id="lxRemoteMeta">尚未拉取</span>
+              </div>
+              <div class="lx-lists">
+                <div class="lx-col">
+                  <div class="lx-col__head">已安装脚本 <span class="tip">（勾选启用）</span></div>
+                  <div class="lx-toolbar">
+                    <button class="md-btn md-btn--outlined md-btn--sm" id="btnLxImport" type="button">📄 导入脚本</button>
+                    <input type="file" id="lxImportFile" accept=".js" multiple style="display:none">
+                  </div>
+                  <div class="lx-items" id="lxLocalList"><div class="empty"><p>加载中…</p></div></div>
+                </div>
+                <div class="lx-col">
+                  <div class="lx-col__head">监测站音源 <span class="tip">（点下载安装）</span></div>
+                  <div class="lx-items" id="lxRemoteList"><div class="empty"><p>点「刷新监测站列表」拉取</p></div></div>
+                </div>
+              </div>
+            </div>
+          </section>
+
+          <section class="settings-section" data-section="metadata">
+            <div class="settings-section__head"><h3>元数据与歌词</h3><p>下载完成后写入文件的内容</p></div>
+            <div class="form-item">
+              <label class="checkline"><input type="checkbox" id="cfgMeta"> 写入歌曲元数据（歌手 / 专辑 / 曲目号 / 封面 / 作词作曲）</label>
+            </div>
+            <div class="form-item">
+              <label class="checkline"><input type="checkbox" id="cfgEmbedLrc"> 内嵌歌词到音频文件（大部分播放器可显示）</label>
+            </div>
+            <div class="form-item">
+              <label class="checkline"><input type="checkbox" id="cfgExportLrc"> 同时导出 .lrc 歌词文件（同名，放同目录）</label>
+            </div>
+            <div class="form-item">
+              <label class="checkline"><input type="checkbox" id="cfgMergeTrans"> 合并翻译歌词（原文 / 译文，歌曲有翻译时生效）</label>
+            </div>
+          </section>
+
+          <section class="settings-section" data-section="preview">
+            <div class="settings-section__head"><h3>试听 / AMLL Player</h3><p>后端取链并做流式代理（支持拖动进度），可把播放状态同步到 AMLL Player 歌词页</p></div>
+            <div class="form-item">
+              <label class="checkline"><input type="checkbox" id="cfgPreviewEnabled"> 启用试听（搜索结果里出现 ▶ 按钮）</label>
+            </div>
+            <div class="form-item">
+              <label>试听音质 <span class="tip">比下载低一档起播更快；选 lossless 会慢一点但更清晰</span></label>
+              <select id="cfgPreviewQuality">
+                <option value="standard">标准 128k</option>
+                <option value="exhigh">极高 320k</option>
+                <option value="lossless">无损 FLAC</option>
+                <option value="hires">Hi-Res</option>
+              </select>
+            </div>
+            <div class="form-item">
+              <label>AMLL 歌词来源 <span class="tip">ttml-first 优先拉 AMLL TTML DB 的逐词歌词（本地同名 .ttml 更优先），失败退回网易 LRC</span></label>
+              <select id="cfgLyricSource">
+                <option value="ttml-first">逐词优先（TTML → LRC）</option>
+                <option value="netease-first">平台歌词优先（LRC → TTML）</option>
+              </select>
+            </div>
+            <div class="form-item">
+              <label class="checkline"><input type="checkbox" id="cfgAmllEnabled"> 同步到 AMLL Player（WebSocket 协议 V2）</label>
+              <div class="form-row" style="margin-top:8px">
+                <div class="form-item" style="flex:2;margin:0">
+                  <label>AMLL Player WS 地址 <span class="tip">由你手动填写，AMLL Player 默认监听 ws://127.0.0.1:11444</span></label>
+                  <input type="text" id="cfgAmllUrl" placeholder="ws://127.0.0.1:11444" spellcheck="false">
+                </div>
+                <div class="form-item" style="flex:1;margin:0">
+                  <label>端口覆盖 <span class="tip">0 = 用地址里的端口；非 0 则覆盖地址的端口</span></label>
+                  <input type="number" id="cfgAmllPort" min="0" max="65535" placeholder="0" spellcheck="false">
+                </div>
+                <div class="form-item" style="flex:1;margin:0">
+                  <label>&nbsp;</label>
+                  <button class="md-btn md-btn--outlined" id="btnAmllTest" type="button">测试连接</button>
+                  <button class="md-btn md-btn--outlined" id="btnAmllReconnect" type="button" style="margin-left:6px">立即重连</button>
+                </div>
+              </div>
+              <div class="tip" id="amllState">未连接</div>
+              <div class="tip">连接由后端维持（断线自动重连）。AMLL Player 里用「暂停 / 上一首 / 下一首 / 拖动进度」会反向控制这里的播放。</div>
+            </div>
+          </section>
+          <section class="settings-section" data-section="listen">
+            <div class="settings-section__head"><h3>一起听</h3><p>把本机播放器拉进「一起听」房间，跟随对方切歌 / 暂停 / 拖动进度（需要一个已登录的网易云账号；默认关闭）</p></div>
+            <div class="form-item">
+              <label class="checkline"><input type="checkbox" id="cfgLtEnabled"> 启用一起听（开启后才能创建 / 加入房间）</label>
+            </div>
+            <div class="form-item">
+              <label class="checkline"><input type="checkbox" id="cfgLtAutoReport"> 自动上报本机操作（切歌 / 播放 / 暂停 / 拖动进度 / 队列变化）</label>
+            </div>
+            <div class="form-item">
+              <label class="checkline"><input type="checkbox" id="cfgLtCompensate"> 按流逝时间补偿对方进度（仅 PLAY 时补偿，PAUSE 不补）</label>
+            </div>
+            <div class="form-item">
+              <label class="checkline"><input type="checkbox" id="cfgLtPersist"> 房间信息落盘（重启后校验有效则自动补一次心跳并恢复轮询）</label>
+            </div>
+            <div class="form-item">
+              <label class="checkline"><input type="checkbox" id="cfgLtIm"> 启用云信 IM 长连接聊天桥（关闭后仅 HTTP 发送 / 历史轮询降级；凭证只在内存，不落盘）</label>
+            </div>
+            <div class="form-item">
+              <label class="checkline"><input type="checkbox" id="cfgLtMulti"> 启用多人一起听房间（私密好友房；关闭后拒绝创建 / 加入多人房、不恢复多人房）</label>
+            </div>
+            <div class="form-row">
+              <div class="form-item" style="flex:1;margin:0">
+                <label>轮询间隔（毫秒） <span class="tip">1000 ~ 60000，默认 1000；下次建房 / 加入或重启后生效</span></label>
+                <input type="number" id="cfgLtPollMs" min="1000" max="60000" step="500" placeholder="1000" spellcheck="false">
+              </div>
+              <div class="form-item" style="flex:1;margin:0">
+                <label>心跳间隔（毫秒） <span class="tip">5000 ~ 120000，默认 20000；下次建房 / 加入或重启后生效</span></label>
+                <input type="number" id="cfgLtHeartbeatMs" min="5000" max="120000" step="1000" placeholder="20000" spellcheck="false">
+              </div>
+            </div>
+            <div class="form-item">
+              <label>进度上报间隔（毫秒） <span class="tip">5000 ~ 120000，默认 5000；0 = 关闭。本机播放中周期性上报 PROGRESS（立即生效）</span></label>
+              <input type="number" id="cfgLtProgressMs" min="0" max="120000" step="1000" placeholder="5000" spellcheck="false">
+            </div>
+            <div class="tip">关闭总开关后，本机保留当前房间状态但停止心跳 / 轮询 / 自动上报，不再产生网络请求。仅网易云歌曲（纯数字 id）会进入房间同步；汽水 / B 站 / 第三方平台歌曲不会同步。进度上报失败只记日志，不影响房间连接状态。</div>
+          </section>
+          <section class="settings-section" data-section="advanced">
+            <div class="settings-section__head"><h3>高级</h3><p>校验与风控相关，通常不用动</p></div>
+            <div class="form-item">
+              <label class="checkline"><input type="checkbox" id="cfgVerify"> 错源校验：下载后比对时长 / 歌名，匹配错歌时标记「可疑」</label>
+            </div>
+            <div class="form-item">
+              <label>真实 IP <span class="tip">遇到 -460 风控时填，通常留空</span></label>
+              <input type="text" id="cfgRealIP" placeholder="留空">
+            </div>
+
+            <div class="settings-group-title">外部工具路径</div>
+            <div class="form-item">
+              <label>ffmpeg 路径 <span class="tip">留空 = 自动探测（可用环境变量 FFMPEG_PATH）</span></label>
+              <input type="text" id="cfgFfmpegPath" placeholder="留空自动探测">
+              <label style="margin-top:6px">ffprobe 路径</label>
+              <input type="text" id="cfgFfprobePath" placeholder="留空自动探测">
+              <label style="margin-top:6px">ffplay 路径</label>
+              <input type="text" id="cfgFfplayPath" placeholder="留空自动探测">
+              <div class="tip">填绝对路径；留空时按环境变量、System32、常见安装目录、PATH 顺序找。改后需重启生效</div>
+            </div>
+
+            <div class="settings-group-title">超时（毫秒）</div>
+            <div class="form-item">
+              <label class="tip" style="margin:0">0 = 用内置默认值；改后无需重启（缓存 TTL 除外）</label>
+              <div class="form-row">
+                <div class="form-item"><label>转码超时</label><input type="number" id="cfgTimeoutRemux" min="0" step="1000"></div>
+                <div class="form-item"><label>UNM 端口探测</label><input type="number" id="cfgTimeoutUnmTcp" min="0" step="100"></div>
+                <div class="form-item"><label>UNM HTTP 探测</label><input type="number" id="cfgTimeoutUnmHttp" min="0" step="100"></div>
+              </div>
+              <div class="form-row">
+                <div class="form-item"><label>代理失败冷却</label><input type="number" id="cfgTimeoutProxyCool" min="0" step="1000"></div>
+                <div class="form-item"><label>AMLL 心跳间隔</label><input type="number" id="cfgTimeoutAmllPing" min="0" step="1000"></div>
+              </div>
+            </div>
+
+            <div class="settings-group-title">内存缓存（改后需重启）</div>
+            <div class="form-item">
+              <div class="form-row">
+                <div class="form-item"><label>搜索 TTL（秒）</label><input type="number" id="cfgCacheSearchTtl" min="0"></div>
+                <div class="form-item"><label>搜索条数</label><input type="number" id="cfgCacheSearchMax" min="0"></div>
+              </div>
+              <div class="form-row">
+                <div class="form-item"><label>详情 TTL（秒）</label><input type="number" id="cfgCacheDetailTtl" min="0"></div>
+                <div class="form-item"><label>歌词 TTL（秒）</label><input type="number" id="cfgCacheLyricTtl" min="0"></div>
+                <div class="form-item"><label>直链 TTL（秒）</label><input type="number" id="cfgCacheUrlTtl" min="0"></div>
+              </div>
+              <div class="tip">搜索/详情/歌词/直链的内存缓存时长与条数上限；直链 TTL 别超签名有效期（约 4 分钟）</div>
+            </div>
+          </section>
+        </div>
+      </div>
+      <div class="md-dialog__actions">
+        <button class="md-btn md-btn--text" id="btnCancelSettings">取消</button>
+        <button class="md-btn md-btn--filled" id="btnSaveSettings">保存设置</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ===== UNM 连接检测对话框 ===== -->
+  <div class="md-dialog-wrap" id="unmModal" style="display:none">
+    <div class="md-scrim" data-close="unmModal"></div>
+    <div class="md-dialog" role="dialog" aria-modal="true">
+      <div class="md-dialog__head">
+        <div class="md-dialog__title"><span class="status-dot" id="unmHeadDot"></span><h2>UNM 连接检测</h2></div>
+        <button class="md-iconbtn md-iconbtn--sm" id="btnCloseUnm" aria-label="关闭"><svg class="ic"><use href="#i-close"/></svg></button>
+      </div>
+      <div class="md-dialog__body">
+        <div class="unm-target">
+          <div class="md-field md-field--outlined"><input type="text" id="unmUrlInput" placeholder="http://127.0.0.1:8080"><label for="unmUrlInput">UNM 服务地址</label></div>
+          <button class="md-btn md-btn--filled md-btn--sm" id="btnUnmRecheck">检测</button>
+        </div>
+        <div class="unm-rows" id="unmRows">
+          <div class="empty"><div class="empty-icon">⏳</div><p>正在检测…</p></div>
+        </div>
+        <div class="unm-probe">
+          <button class="md-btn md-btn--outlined" id="btnUnmProbe">⚡ 实测解锁（较慢）</button>
+          <div class="tip" id="unmProbeHint">用一首歌真的走一次换源，验证 UNM 是否真能解锁</div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ===== 扫码登录对话框 ===== -->
+  <div class="md-dialog-wrap" id="loginModal" style="display:none">
+    <div class="md-scrim" data-close="loginModal"></div>
+    <div class="md-dialog md-dialog--narrow" role="dialog" aria-modal="true">
+      <div class="md-dialog__head">
+        <div class="md-dialog__title"><svg class="ic"><use href="#i-qr"/></svg><h2>扫码登录</h2></div>
+        <button class="md-iconbtn md-iconbtn--sm" id="btnCloseLogin" aria-label="关闭"><svg class="ic"><use href="#i-close"/></svg></button>
+      </div>
+      <div class="md-dialog__body md-text-center">
+        <p class="md-body-medium md-on-surface-variant" style="margin-bottom:14px">用网易云音乐 App 扫码，cookie 会自动保存到本地</p>
+        <div id="qrBox" class="qr-box" style="min-height:230px;display:flex;align-items:center;justify-content:center">
+          <div class="empty"><div class="empty-icon">⏳</div><p>正在生成二维码…</p></div>
+        </div>
+        <p class="md-body-small md-on-surface-variant" id="qrStatus" style="margin-top:12px"></p>
+      </div>
+      <div class="md-dialog__actions" style="justify-content:center">
+        <button class="md-btn md-btn--tonal" id="btnRefreshQr">刷新二维码</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ===== 汽水音乐扫码登录对话框 ===== -->
+  <div class="md-dialog-wrap" id="qishuiLoginModal" style="display:none">
+    <div class="md-scrim" data-close="qishuiLoginModal"></div>
+    <div class="md-dialog md-dialog--narrow" role="dialog" aria-modal="true">
+      <div class="md-dialog__head">
+        <div class="md-dialog__title"><svg class="ic"><use href="#i-qr"/></svg><h2>汽水音乐扫码登录</h2></div>
+        <button class="md-iconbtn md-iconbtn--sm" id="btnCloseQsLogin" aria-label="关闭"><svg class="ic"><use href="#i-close"/></svg></button>
+      </div>
+      <div class="md-dialog__body md-text-center">
+        <p class="md-body-medium md-on-surface-variant" style="margin-bottom:14px">用已登录的抖音 App 扫码并在手机上确认，登录态只保存在本机</p>
+        <div id="qsQrBox" class="qr-box" style="min-height:230px;display:flex;align-items:center;justify-content:center">
+          <div class="empty"><div class="empty-icon">⏳</div><p>正在生成二维码…</p></div>
+        </div>
+        <p class="md-body-small md-on-surface-variant" id="qsQrStatus" style="margin-top:12px"></p>
+      </div>
+      <div class="md-dialog__actions" style="justify-content:center">
+        <button class="md-btn md-btn--tonal" id="btnQsRefreshQr">刷新二维码</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ===== 手机访问对话框 ===== -->
+  <div class="md-dialog-wrap" id="mobileModal" style="display:none">
+    <div class="md-scrim" data-close="mobileModal"></div>
+    <div class="md-dialog md-dialog--narrow" role="dialog" aria-modal="true">
+      <div class="md-dialog__head">
+        <div class="md-dialog__title"><svg class="ic"><use href="#i-phone"/></svg><h2>手机访问</h2></div>
+        <button class="md-iconbtn md-iconbtn--sm" id="btnCloseMobile" aria-label="关闭"><svg class="ic"><use href="#i-close"/></svg></button>
+      </div>
+      <div class="md-dialog__body md-text-center">
+        <p class="md-body-medium md-on-surface-variant" style="margin-bottom:6px">手机连上和本机相同的 WiFi，扫码或输入地址</p>
+        <a id="networkUrl" class="network-url" href="#" target="_blank">正在获取局域网地址…</a>
+        <div class="qr-box" id="networkQr"><div class="hint md-body-small md-on-surface-variant">正在生成二维码…</div></div>
+        <p class="md-body-small md-on-surface-variant" id="networkIps" style="margin-top:8px"></p>
+        <p class="md-body-small md-on-surface-variant" style="margin-top:10px">若手机打不开：检查防火墙是否放行 5273 端口，且手机与电脑在同一网络。</p>
+      </div>
+      <div class="md-dialog__actions" style="justify-content:center">
+        <button class="md-btn md-btn--tonal" id="btnRefreshNetwork">刷新地址</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ===== 账号管理对话框 ===== -->
+  <div class="md-dialog-wrap" id="accountModal" style="display:none">
+    <div class="md-scrim" data-close="accountModal"></div>
+    <div class="md-dialog" role="dialog" aria-modal="true">
+      <div class="md-dialog__head">
+        <div class="md-dialog__title"><svg class="ic"><use href="#i-library"/></svg><h2>账号</h2></div>
+        <button class="md-iconbtn md-iconbtn--sm" id="btnCloseAccount" aria-label="关闭"><svg class="ic"><use href="#i-close"/></svg></button>
+      </div>
+      <div class="md-dialog__body">
+        <div id="accountList" class="account-list"><div class="hint md-body-small md-on-surface-variant">加载中…</div></div>
+        <div class="acct-qishui">
+          <div class="acct-item">
+            <div class="acct-avatar">汽</div>
+            <div class="acct-info">
+              <div class="acct-name">汽水音乐 <span class="acct-vip" id="qishuiAcctBadge" style="opacity:.75">未登录</span></div>
+              <div class="acct-meta" id="qishuiAcctMeta">未登录</div>
+            </div>
+            <div class="acct-ops">
+              <button class="md-btn md-btn--text md-btn--sm" id="btnQishuiLogin">扫码登录</button>
+              <button class="md-btn md-btn--text md-btn--sm" id="btnQishuiLogout" style="display:none">退出</button>
+            </div>
+          </div>
+        </div>
+        <p class="md-body-small md-on-surface-variant" style="margin-top:14px">切换账号只影响下载权限与会员音质，已下载文件不受影响；cookie 分别保存在本机。</p>
+      </div>
+      <div class="md-dialog__actions" style="justify-content:space-between">
+        <button class="md-btn md-btn--text" id="btnLogout"><svg class="ic"><use href="#i-logout"/></svg>退出登录</button>
+        <button class="md-btn md-btn--filled" id="btnAddAccount"><svg class="ic"><use href="#i-add"/></svg>扫码登录新账号</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ===== 歌词校准对话框 ===== -->
+  <div class="md-dialog-wrap" id="lyricModal" style="display:none">
+    <div class="md-scrim" data-close="lyricModal"></div>
+    <div class="md-dialog" role="dialog" aria-modal="true">
+      <div class="md-dialog__head">
+        <div class="md-dialog__title"><svg class="ic"><use href="#i-music"/></svg><h2 id="lyricTitle">歌词校准</h2></div>
+        <button class="md-iconbtn md-iconbtn--sm" id="btnCloseLyric" aria-label="关闭"><svg class="ic"><use href="#i-close"/></svg></button>
+      </div>
+      <div class="md-dialog__body">
+        <div class="lyric-info" id="lyricInfo"></div>
+        <div class="lyric-shift">
+          <span class="ls-label">整体偏移</span>
+          <button class="md-btn md-btn--outlined md-btn--xs" data-shift="-1000">-1s</button>
+          <button class="md-btn md-btn--outlined md-btn--xs" data-shift="-500">-0.5s</button>
+          <button class="md-btn md-btn--outlined md-btn--xs" data-shift="-100">-0.1s</button>
+          <input type="number" id="lyricShift" value="0" step="0.1">
+          <span class="ls-unit">秒</span>
+          <button class="md-btn md-btn--outlined md-btn--xs" data-shift="100">+0.1s</button>
+          <button class="md-btn md-btn--outlined md-btn--xs" data-shift="500">+0.5s</button>
+          <button class="md-btn md-btn--outlined md-btn--xs" data-shift="1000">+1s</button>
+        </div>
+        <div class="tip" id="lyricHint">正数让歌词延后（歌比词慢时用），负数让歌词提前</div>
+        <pre class="lyric-preview" id="lyricPreview"></pre>
+      </div>
+      <div class="md-dialog__actions">
+        <button class="md-btn md-btn--text" id="btnLyricRefetch">重新拉取歌词</button>
+        <button class="md-btn md-btn--filled" id="btnLyricApply">应用偏移</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ===== 音乐库对话框 ===== -->
+  <div class="md-dialog-wrap" id="libraryModal" style="display:none">
+    <div class="md-scrim" data-close="libraryModal"></div>
+    <div class="md-dialog" role="dialog" aria-modal="true">
+      <div class="md-dialog__head">
+        <div class="md-dialog__title"><svg class="ic"><use href="#i-library"/></svg><h2>音乐库</h2></div>
+        <button class="md-iconbtn md-iconbtn--sm" id="btnCloseLibrary" aria-label="关闭"><svg class="ic"><use href="#i-close"/></svg></button>
+      </div>
+      <div class="md-dialog__body">
+        <div class="lib-bar">
+          <div class="md-field md-field--outlined md-field--lead-icon md-field--sm">
+            <svg class="ic md-field__icon"><use href="#i-search"/></svg>
+            <input type="text" id="libSearch" placeholder="搜索歌名 / 歌手 / 专辑…" autocomplete="off">
+            <label for="libSearch">搜索音乐库</label>
+          </div>
+          <button class="md-btn md-btn--outlined md-btn--sm" id="btnLibRefresh"><svg class="ic"><use href="#i-refresh"/></svg>刷新</button>
+        </div>
+        <div class="hint md-body-small md-on-surface-variant" id="libStats"></div>
+        <div class="lib-lyrics-bar">
+          <span class="hint md-body-small md-on-surface-variant" id="libLyricsStatus">批量补词：空闲</span>
+          <span class="spacer"></span>
+          <button class="md-btn md-btn--text md-btn--sm" id="btnLyricsBatchCancel" style="display:none">取消</button>
+          <button class="md-btn md-btn--text md-btn--sm" id="btnLyricsBatch"><svg class="ic"><use href="#i-tag"/></svg>补齐缺失歌词</button>
+        </div>
+        <div class="lib-list" id="libList"><div class="hint md-body-small md-on-surface-variant">还没有下载记录</div></div>
+      </div>
+      <div class="md-dialog__actions">
+        <button class="md-btn md-btn--tonal" id="btnLibPack"><svg class="ic"><use href="#i-pack"/></svg>全部打包存手机</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ===== 错误日志对话框 ===== -->
+  <div class="md-dialog-wrap" id="errorsModal" style="display:none">
+    <div class="md-scrim" data-close="errorsModal"></div>
+    <div class="md-dialog" role="dialog" aria-modal="true">
+      <div class="md-dialog__head">
+        <div class="md-dialog__title"><svg class="ic"><use href="#i-error"/></svg><h2>错误日志</h2></div>
+        <button class="md-iconbtn md-iconbtn--sm" id="btnCloseErrors" aria-label="关闭"><svg class="ic"><use href="#i-close"/></svg></button>
+      </div>
+      <div class="md-dialog__body">
+        <div class="lib-bar">
+          <div class="md-field md-field--outlined md-field--lead-icon md-field--sm">
+            <svg class="ic md-field__icon"><use href="#i-search"/></svg>
+            <input type="text" id="errSearch" placeholder="搜索歌名 / 歌手 / 错误原因…" autocomplete="off">
+            <label for="errSearch">搜索错误日志</label>
+          </div>
+          <button class="md-btn md-btn--outlined md-btn--sm" id="btnErrRefresh"><svg class="ic"><use href="#i-refresh"/></svg>刷新</button>
+        </div>
+        <div class="hint md-body-small md-on-surface-variant" id="errStats"></div>
+        <div class="err-toolbar" id="errToolbar" style="display:none">
+          <label class="dl-picker">重下音源
+            <select id="errSource" class="source-select source-select--sm" title="换源重下：指定后按歌名+歌手在该音源自动匹配">
+              <option value="">自动匹配</option>
+              <option value="netease">网易云</option>
+              <option value="unm">UNM 换源</option>
+              <option value="24bit">24bit 高解析</option>
+              <option value="rezenonance">ReZenOnance 24bit</option>
+              <option value="gdstudio">GD Studio 多音源</option>
+              <option value="lxsource">洛雪音源</option>
+            </select>
+          </label>
+          <button class="md-btn md-btn--text md-btn--sm" id="btnErrSelectAll"><svg class="ic"><use href="#i-select-all"/></svg>全选</button>
+          <button class="md-btn md-btn--text md-btn--sm" id="btnErrSelectNone"><svg class="ic"><use href="#i-select-none"/></svg>全不选</button>
+          <span class="sel-count" id="errSelCount">已选 0 首</span>
+          <button class="md-btn md-btn--filled" id="btnErrRedownload"><svg class="ic"><use href="#i-download"/></svg>重下选中</button>
+        </div>
+        <div class="err-list" id="errList"><div class="hint md-body-small md-on-surface-variant">暂无下载失败的记录</div></div>
+      </div>
+      <div class="md-dialog__actions">
+        <button class="md-btn md-btn--text danger" id="btnErrClear">清空日志</button>
+        <button class="md-btn md-btn--tonal" id="btnErrClose2">关闭</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ===== 我的音乐对话框 ===== -->
+  <div class="md-dialog-wrap" id="myModal" style="display:none">
+    <div class="md-scrim" data-close="myModal"></div>
+    <div class="md-dialog" role="dialog" aria-modal="true">
+      <div class="md-dialog__head">
+        <div class="md-dialog__title"><svg class="ic"><use href="#i-music"/></svg><h2 id="myTitle">我的音乐</h2></div>
+        <button class="md-iconbtn md-iconbtn--sm" id="btnCloseMy" aria-label="关闭"><svg class="ic"><use href="#i-close"/></svg></button>
+      </div>
+      <div class="md-dialog__body">
+        <div class="my-quick">
+          <button class="my-quick-item" data-quick="liked">
+            <span class="mq-icon mq-icon--rose"><svg class="ic"><use href="#i-heart"/></svg></span>
+            <span><b>我喜欢的音乐</b><small>一键下载红心歌曲</small></span>
+          </button>
+          <button class="my-quick-item" data-quick="daily">
+            <span class="mq-icon mq-icon--blue"><svg class="ic"><use href="#i-today"/></svg></span>
+            <span><b>每日推荐</b><small>每天更新 30 首</small></span>
+          </button>
+          <button class="my-quick-item" id="btnQuickFm" data-quick="fm">
+            <span class="mq-icon mq-icon--blue"><svg class="ic"><use href="#i-music"/></svg></span>
+            <span><b>私人FM</b><small>入列即播 · 播完自动续推</small></span>
+          </button>
+        </div>
+        <h3 class="my-sub">我的歌单</h3>
+        <div id="myPlaylists" class="lib-list"><div class="hint md-body-small md-on-surface-variant">加载中…</div></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ===== NCM 解密对话框 ===== -->
+  <div class="md-dialog-wrap" id="ncmModal" style="display:none">
+    <div class="md-scrim" data-close="ncmModal"></div>
+    <div class="md-dialog" role="dialog" aria-modal="true">
+      <div class="md-dialog__head">
+        <div class="md-dialog__title"><svg class="ic"><use href="#i-lock"/></svg><h2>NCM 解密</h2></div>
+        <button class="md-iconbtn md-iconbtn--sm" id="btnCloseNcm" aria-label="关闭"><svg class="ic"><use href="#i-close"/></svg></button>
+      </div>
+      <div class="md-dialog__body">
+        <p class="md-body-medium md-on-surface-variant" style="margin-bottom:12px">把网易云客户端下载的 <b>.ncm</b> 加密文件还原成 mp3 / flac。填写缓存目录，扫描后勾选转换。</p>
+        <div class="form-item">
+          <label>NCM 文件所在目录 <span class="tip">会递归扫描子文件夹</span></label>
+          <div class="inline-row">
+            <input type="text" id="ncmDir" placeholder="例如 L:\网易云音乐\CloudMusic\cachedata">
+            <button class="md-btn md-btn--filled md-btn--sm" id="btnNcmScan"><svg class="ic"><use href="#i-search"/></svg>扫描</button>
+          </div>
+        </div>
+        <div class="form-row">
+          <div class="form-item">
+            <label>输出目录 <span class="tip">留空 = 下载目录</span></label>
+            <input type="text" id="ncmOutDir" placeholder="留空使用默认下载目录">
+          </div>
+          <div class="form-item">
+            <label>命名模板</label>
+            <input type="text" id="ncmTemplate" value="{artist} - {title}" placeholder="{artist} - {title}">
+          </div>
+        </div>
+        <div class="ncm-bar">
+          <button class="md-btn md-btn--text md-btn--sm" id="btnNcmAll">全选</button>
+          <button class="md-btn md-btn--text md-btn--sm" id="btnNcmNone">全不选</button>
+          <label class="checkline"><input type="checkbox" id="ncmOverwrite"> 同名覆盖</label>
+          <span class="sel-count" id="ncmCount">扫描后显示</span>
+        </div>
+        <div class="ncm-list" id="ncmList"><div class="hint md-body-small md-on-surface-variant">先填写目录并点「扫描」</div></div>
+        <div class="ncm-log" id="ncmLog"></div>
+      </div>
+      <div class="md-dialog__actions">
+        <button class="md-btn md-btn--text" id="btnNcmSelftest">自检算法</button>
+        <button class="md-btn md-btn--filled" id="btnNcmConvert"><svg class="ic"><use href="#i-lock"/></svg>解密选中</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ===== B 站音乐：收藏夹 / 链接搜索 / 下载库元数据 ===== -->
+  <div class="md-dialog-wrap" id="biliModal" style="display:none">
+    <div class="md-scrim" data-close="biliModal"></div>
+    <div class="md-dialog bili-dialog" role="dialog" aria-modal="true">
+      <div class="md-dialog__head">
+        <div class="md-dialog__title">
+          <svg class="ic"><use href="#i-bili"/></svg>
+          <h2>B 站音乐</h2>
+        </div>
+        <div class="bili-head-right">
+          <button class="md-chip md-chip--account" id="biliAccountChip" title="B 站账号（扫码 / 切换 / 退出）">未登录</button>
+          <button class="md-iconbtn md-iconbtn--sm" id="btnCloseBili" aria-label="关闭"><svg class="ic"><use href="#i-close"/></svg></button>
+        </div>
+      </div>
+
+      <div class="bili-tabs" id="biliTabs" role="tablist">
+        <button class="tab active" data-tab="fav">收藏夹</button>
+        <button class="tab" data-tab="link">链接 / 搜索</button>
+        <button class="tab" data-tab="lib">下载库 · 元数据</button>
+      </div>
+
+      <div class="md-dialog__body bili-body">
+        <!-- ---------- 收藏夹 ---------- -->
+        <section class="bili-pane active" id="biliTabFav">
+          <div class="bili-bar">
+            <span class="hint bili-grow" id="biliFavHint">登录后可读取你的收藏夹（支持多账号切换）</span>
+            <button class="md-btn md-btn--outlined md-btn--sm" id="btnBiliFavRefresh"><svg class="ic"><use href="#i-refresh"/></svg>刷新</button>
+          </div>
+          <div class="bili-fav-layout" id="biliFavLayout">
+            <div class="bili-folders-wrap">
+              <input type="text" class="bili-folders-search" id="biliFolderSearch" placeholder="筛选收藏夹…" style="display:none">
+              <div class="bili-folders" id="biliFavFolders"><div class="hint">登录后显示收藏夹</div></div>
+            </div>
+            <div class="bili-fav-main">
+              <div class="bili-bulk" id="biliFavBulk" style="display:none">
+                <label class="checkline"><input type="checkbox" id="biliFavSelAll"> 全选本页</label>
+                <span class="sel-count" id="biliFavCount">已选 0 首</span>
+                <span class="bili-spacer"></span>
+                <button class="md-btn md-btn--text md-btn--sm" id="btnBiliFavClearSel">取消选择</button>
+                <button class="md-btn md-btn--text md-btn--sm" id="btnBiliFavLoadAll" title="自动翻页拉完整个收藏夹">加载全部</button>
+                <button class="md-btn md-btn--tonal md-btn--sm" id="btnBiliFavDownloadAll" title="下载整个收藏夹（已下载的自动跳过）">下载全部</button>
+                <button class="md-btn md-btn--filled md-btn--sm" id="btnBiliFavDownload"><svg class="ic"><use href="#i-download"/></svg>下载选中</button>
+              </div>
+              <div class="bili-listhead" id="biliFavListHead"></div>
+              <div class="bili-list" id="biliFavList"><div class="hint">选择一个收藏夹查看内容</div></div>
+              <button class="md-btn md-btn--text md-btn--sm bili-more-btn" id="btnBiliFavMore" style="display:none">加载更多</button>
+            </div>
+          </div>
+          <div class="bili-fav-empty" id="biliFavEmpty" style="display:none"></div>
+        </section>
+
+        <!-- ---------- 链接 / 搜索 ---------- -->
+        <section class="bili-pane" id="biliTabLink">
+          <div class="bili-bar">
+            <div class="md-field md-field--outlined md-field--lead-icon md-field--sm bili-grow">
+              <svg class="ic md-field__icon"><use href="#i-link"/></svg>
+              <input type="text" id="biliLinkInput" placeholder="粘贴 B 站视频链接 / BV 号，可多条（空格或换行分隔）">
+              <label for="biliLinkInput">视频链接</label>
+            </div>
+            <button class="md-btn md-btn--filled md-btn--sm" id="btnBiliParse">解析</button>
+          </div>
+          <div class="bili-bar">
+            <div class="md-field md-field--outlined md-field--lead-icon md-field--sm bili-grow">
+              <svg class="ic md-field__icon"><use href="#i-search"/></svg>
+              <input type="text" id="biliSearchInput" placeholder="在 B 站搜索音乐视频">
+              <label for="biliSearchInput">搜索视频</label>
+            </div>
+            <button class="md-btn md-btn--tonal md-btn--sm" id="btnBiliSearch">搜索</button>
+          </div>
+
+          <div class="bili-sec" id="biliParseSec">
+            <div class="bili-sec-head">
+              <span class="bili-sec-title"><svg class="ic"><use href="#i-link"/></svg>解析结果</span>
+              <span class="hint" id="biliParseMeta"></span>
+              <span class="bili-spacer"></span>
+              <button class="md-btn md-btn--text md-btn--sm" id="btnBiliParseClear" style="display:none">清空</button>
+              <button class="md-btn md-btn--text md-btn--sm" id="btnBiliParseSelAllBtn" style="display:none">全选</button>
+              <button class="md-btn md-btn--filled md-btn--sm" id="btnBiliParseDownload" style="display:none"><svg class="ic"><use href="#i-download"/></svg>下载选中</button>
+            </div>
+            <div class="bili-list" id="biliParseList"><div class="bili-empty">贴链接解析，或直接搜索 B 站视频<br><span class="hint">支持 BV 号 / av 号 / b23.tv 短链 / 完整 URL，可一次粘多条</span></div></div>
+          </div>
+
+          <div class="bili-sec" id="biliSearchSec" style="display:none">
+            <div class="bili-sec-head">
+              <span class="bili-sec-title"><svg class="ic"><use href="#i-search"/></svg>搜索结果</span>
+              <span class="hint" id="biliSearchMeta"></span>
+              <span class="bili-spacer"></span>
+              <button class="md-btn md-btn--text md-btn--sm" id="btnBiliSearchSelAll">全选</button>
+              <button class="md-btn md-btn--filled md-btn--sm" id="btnBiliSearchDownload"><svg class="ic"><use href="#i-download"/></svg>下载选中</button>
+            </div>
+            <div class="bili-list" id="biliSearchList"></div>
+          </div>
+        </section>
+
+        <!-- ---------- 下载库 / 元数据 ---------- -->
+        <section class="bili-pane" id="biliTabLib">
+          <div class="bili-bar">
+            <div class="md-field md-field--outlined md-field--lead-icon md-field--sm bili-grow">
+              <svg class="ic md-field__icon"><use href="#i-search"/></svg>
+              <input type="text" id="biliLibSearch" placeholder="搜索歌名 / 歌手 / 专辑 / UP 主">
+              <label for="biliLibSearch">搜索下载库</label>
+            </div>
+            <button class="md-btn md-btn--outlined md-btn--sm" id="btnBiliLibRefresh"><svg class="ic"><use href="#i-refresh"/></svg>刷新</button>
+          </div>
+          <div class="bili-filters">
+            <div class="bili-chips" id="biliLibChips">
+              <button class="bili-fchip active" data-filter="all">全部</button>
+              <button class="bili-fchip" data-filter="matched">已匹配</button>
+              <button class="bili-fchip" data-filter="manual">手动改过</button>
+              <button class="bili-fchip" data-filter="none">未匹配</button>
+              <button class="bili-fchip" data-filter="missing">文件缺失</button>
+            </div>
+            <select class="bili-sort" id="biliLibSort" title="排序方式">
+              <option value="recent">最近下载</option>
+              <option value="name">按歌名</option>
+              <option value="artist">按歌手</option>
+              <option value="size">按文件大小</option>
+            </select>
+            <span class="hint" id="biliLibStats"></span>
+          </div>
+          <div class="bili-bulk" id="biliLibBulk">
+            <label class="checkline"><input type="checkbox" id="biliLibSelAll"> 全选当前结果</label>
+            <span class="sel-count" id="biliLibCount">已选 0 首</span>
+            <span class="bili-spacer"></span>
+            <button class="md-btn md-btn--text md-btn--sm" id="btnBiliLibClearSel" style="display:none">取消选择</button>
+            <button class="md-btn md-btn--text md-btn--sm" id="btnBiliEdit"><svg class="ic"><use href="#i-edit"/></svg>批量编辑元数据</button>
+            <button class="md-btn md-btn--text md-btn--sm" id="btnBiliRematch"><svg class="ic"><use href="#i-tag"/></svg>自动重新匹配</button>
+            <button class="md-btn md-btn--text md-btn--sm danger" id="btnBiliLibDelete">🗑 删除文件</button>
+          </div>
+          <div class="bili-list" id="biliLibList"><div class="bili-empty">还没有 B 站下载记录，先去收藏夹下几首</div></div>
+        </section>
+      </div>
+
+      <!-- 队列（贴底显示实时进度） -->
+      <div class="bili-queue" id="biliQueue" style="display:none">
+        <div class="bili-queue-head">
+          <button class="bili-q-fold" id="btnBiliQueueFold" title="收起 / 展开">▾</button>
+          <span class="bili-q-title" id="biliQueueTitle">下载中…</span>
+          <span class="bili-queue-sum" id="biliQueueSum"></span>
+          <button class="md-btn md-btn--text md-btn--sm" id="btnBiliQueueRetry" style="display:none">重试失败项</button>
+          <button class="md-btn md-btn--text md-btn--sm" id="btnBiliQueueCancel" style="display:none">取消任务</button>
+          <button class="md-iconbtn md-iconbtn--sm" id="btnBiliQueueClose" title="关闭队列"><svg class="ic"><use href="#i-close"/></svg></button>
+        </div>
+        <div class="md-progress"><div class="md-progress__bar" id="biliProgressFill" style="width:0%"></div></div>
+        <div class="bili-queue-items" id="biliQueueItems"></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ===== B 站账号 / 扫码登录 ===== -->
+  <div class="md-dialog-wrap" id="biliLoginModal" style="display:none">
+    <div class="md-scrim" data-close="biliLoginModal"></div>
+    <div class="md-dialog" role="dialog" aria-modal="true">
+      <div class="md-dialog__head">
+        <div class="md-dialog__title"><svg class="ic"><use href="#i-qr"/></svg><h2>B 站账号</h2></div>
+        <button class="md-iconbtn md-iconbtn--sm" id="btnCloseBiliLogin" aria-label="关闭"><svg class="ic"><use href="#i-close"/></svg></button>
+      </div>
+      <div class="md-dialog__body">
+        <div class="bili-account-list" id="biliAccountList"></div>
+        <div class="bili-qr-wrap">
+          <div class="bili-qr-box" id="biliQrBox"><div class="empty"><p>正在生成二维码…</p></div></div>
+          <div class="hint" id="biliQrStatus"></div>
+          <button class="md-btn md-btn--outlined md-btn--sm" id="btnBiliQrRefresh">刷新二维码</button>
+        </div>
+        <details class="bili-cookie-details">
+          <summary class="hint">手动粘贴 cookie（扫码失败时用）</summary>
+          <textarea id="biliCookieInput" rows="3" placeholder="SESSDATA=xxxx; bili_jct=xxxx; DedeUserID=xxxx"></textarea>
+          <button class="md-btn md-btn--tonal md-btn--sm" id="btnBiliCookieSave">保存 cookie</button>
+        </details>
+      </div>
+      <div class="md-dialog__actions">
+        <button class="md-btn md-btn--text" id="btnBiliLogout"><svg class="ic"><use href="#i-logout"/></svg>退出当前账号</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ===== 指定元数据来源 ===== -->
+  <div class="md-dialog-wrap" id="biliMetaModal" style="display:none">
+    <div class="md-scrim" data-close="biliMetaModal"></div>
+    <div class="md-dialog md-dialog--wide bili-meta-dialog" role="dialog" aria-modal="true">
+      <div class="md-dialog__head">
+        <div class="md-dialog__title"><svg class="ic"><use href="#i-tag"/></svg><h2>指定元数据来源</h2></div>
+        <button class="md-iconbtn md-iconbtn--sm" id="btnCloseBiliMeta" aria-label="关闭"><svg class="ic"><use href="#i-close"/></svg></button>
+      </div>
+      <div class="md-dialog__body">
+        <div class="hint" id="biliMetaTarget"></div>
+        <div class="bili-bar">
+          <div class="md-field md-field--outlined md-field--lead-icon md-field--sm bili-grow">
+            <svg class="ic md-field__icon"><use href="#i-search"/></svg>
+            <input type="text" id="biliMetaSearchInput" placeholder="搜索网易云歌曲（歌名 / 歌手）">
+            <label for="biliMetaSearchInput">搜索歌曲</label>
+          </div>
+          <button class="md-btn md-btn--filled md-btn--sm" id="btnBiliMetaSearch">搜索</button>
+        </div>
+        <div class="bili-list bili-meta-list" id="biliMetaResults"><div class="hint">先搜索，或直接使用上次自动匹配结果</div></div>
+        <div class="bili-meta-preview" id="biliMetaPreview" style="display:none"></div>
+      </div>
+      <div class="md-dialog__actions">
+        <span class="hint bili-grow" id="biliMetaUpdateHint"></span>
+        <button class="md-btn md-btn--text" id="btnBiliMetaAuto">用自动匹配结果</button>
+        <button class="md-btn md-btn--filled" id="btnBiliMetaApply" disabled>写入选中歌曲的元数据</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ===== 批量编辑元数据 ===== -->
+  <div class="md-dialog-wrap" id="biliEditModal" style="display:none">
+    <div class="md-scrim" data-close="biliEditModal"></div>
+    <div class="md-dialog" role="dialog" aria-modal="true">
+      <div class="md-dialog__head">
+        <div class="md-dialog__title"><svg class="ic"><use href="#i-edit"/></svg><h2>批量编辑元数据</h2></div>
+        <button class="md-iconbtn md-iconbtn--sm" id="btnCloseBiliEdit" aria-label="关闭"><svg class="ic"><use href="#i-close"/></svg></button>
+      </div>
+      <div class="md-dialog__body">
+        <div class="hint" id="biliEditTarget"></div>
+        <div class="bili-form">
+          <div class="form-item"><label>标题</label><input type="text" id="biliEditTitle" placeholder="留空 = 不修改"></div>
+          <div class="form-item"><label>作者 / 歌手</label><input type="text" id="biliEditArtist" placeholder="多个歌手用 / 分隔"></div>
+          <div class="form-item"><label>专辑</label><input type="text" id="biliEditAlbum" placeholder="留空 = 不修改"></div>
+          <div class="form-item"><label>专辑作者</label><input type="text" id="biliEditAlbumArtist" placeholder="留空 = 同作者"></div>
+          <div class="form-item"><label>发行年份</label><input type="text" id="biliEditYear" placeholder="如 2018"></div>
+          <div class="form-item"><label>流派</label><input type="text" id="biliEditGenre" placeholder="如 Pop / 摇滚"></div>
+          <div class="form-item"><label>曲目号</label><input type="text" id="biliEditTrack" placeholder="如 3"></div>
+          <div class="form-item"><label>光盘号</label><input type="text" id="biliEditDisc" placeholder="如 1"></div>
+        </div>
+        <div class="hint">留空 = 不修改；输入 <b>-</b> = 清空该字段（仅「覆盖原值」模式生效）　<span class="bili-spacer"></span></div>
+        <div class="bili-form-mode">
+          <label class="checkline"><input type="radio" name="biliEditMode" value="overwrite" checked> 覆盖原值</label>
+          <label class="checkline"><input type="radio" name="biliEditMode" value="fill"> 只填空字段（保留已有）</label>
+          <label class="checkline"><input type="checkbox" id="biliEditRename" checked> 同时重命名文件</label>
+        </div>
+        <div class="hint" id="biliEditSummary"></div>
+      </div>
+      <div class="md-dialog__actions">
+        <button class="md-btn md-btn--text md-btn--sm" id="btnBiliEditFill" title="把第一首的现有值填进输入框，方便只改其中几个字">填入第一首现有值</button>
+        <span class="bili-spacer"></span>
+        <button class="md-btn md-btn--text" id="btnBiliEditReset">清空表单</button>
+        <button class="md-btn md-btn--tonal" id="btnBiliEditApply">应用到选中歌曲</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ===== 更换 / 裁剪封面 ===== -->
+  <div class="md-dialog-wrap" id="biliCoverModal" style="display:none">
+    <div class="md-scrim" data-close="biliCoverModal"></div>
+    <div class="md-dialog md-dialog--wide bili-cover-dialog" role="dialog" aria-modal="true">
+      <div class="md-dialog__head">
+        <div class="md-dialog__title"><svg class="ic"><use href="#i-tag"/></svg><h2>更换 / 裁剪封面</h2></div>
+        <button class="md-iconbtn md-iconbtn--sm" id="btnCloseBiliCover" aria-label="关闭"><svg class="ic"><use href="#i-close"/></svg></button>
+      </div>
+      <div class="md-dialog__body">
+        <div class="hint" id="biliCoverTarget"></div>
+        <div class="bili-cover-src" id="biliCoverSrc">
+          <div class="hint">加载封面来源中…</div>
+        </div>
+        <div class="bili-cover-stage-wrap" id="biliCoverStageWrap" style="display:none">
+          <div class="bili-cover-stage" id="biliCoverStage">
+            <img id="biliCoverImg" alt="" draggable="false">
+            <div class="bili-cover-sel" id="biliCoverSel"></div>
+          </div>
+          <div class="bili-cover-hint">拖动可移动选区，滚轮缩放；选区为 1:1 正方形，将作为封面写入</div>
+        </div>
+      </div>
+      <div class="md-dialog__actions">
+        <span class="hint bili-grow" id="biliCoverStatus"></span>
+        <button class="md-btn md-btn--text" id="btnBiliCoverReset" style="display:none">重置</button>
+        <button class="md-btn md-btn--filled" id="btnBiliCoverApply" disabled>写入封面</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- 🐞 后端日志 / 调试 -->
+  <div class="md-dialog-wrap" id="debugModal" style="display:none">
+    <div class="md-scrim" data-close="debugModal"></div>
+    <div class="md-dialog md-dialog--wide" role="dialog" aria-modal="true">
+      <div class="md-dialog__head">
+        <div class="md-dialog__title">
+          <h2>🐞 后端日志</h2>
+          <span class="dbg-badge" id="dbgLevelBadge" title="当前后端日志级别">info</span>
+        </div>
+        <button class="md-iconbtn md-iconbtn--sm" id="btnCloseDebug" aria-label="关闭"><svg class="ic"><use href="#i-close"/></svg></button>
+      </div>
+
+      <div class="dbg-toolbar">
+        <select id="dbgLevel" class="source-select source-select--sm" title="按最低级别筛选">
+          <option value="">全部级别</option>
+          <option value="info">info 及以上</option>
+          <option value="warn">warn 及以上</option>
+          <option value="error">仅 error</option>
+          <option value="debug">仅 debug</option>
+        </select>
+        <select id="dbgMod" class="source-select source-select--sm" title="按模块筛选">
+          <option value="">全部模块</option>
+        </select>
+        <div class="md-field md-field--outlined dbg-search">
+          <input type="text" id="dbgQ" placeholder="过滤关键词…" autocomplete="off">
+          <label for="dbgQ">过滤关键词</label>
+        </div>
+        <label class="dbg-auto"><input type="checkbox" id="dbgAuto" checked> 自动跟随</label>
+      </div>
+
+      <div class="dbg-actions">
+        <button class="md-btn md-btn--tonal md-btn--sm" id="btnDbgLevel" title="切换后端日志级别（debug 会记录每个请求细节）">切到 debug</button>
+        <button class="md-btn md-btn--text md-btn--sm" id="btnDbgInfo">系统信息</button>
+        <button class="md-btn md-btn--text md-btn--sm" id="btnDbgSample">写测试日志</button>
+        <button class="md-btn md-btn--text md-btn--sm" id="btnDbgCopy">复制</button>
+        <button class="md-btn md-btn--text md-btn--sm" id="btnDbgClear">清空缓冲</button>
+      </div>
+
+      <div class="dbg-list" id="dbgList">
+        <div class="dbg-empty">正在读取后端日志…</div>
+      </div>
+      <div class="dbg-foot" id="dbgFoot">—</div>
+    </div>
+  </div>
+
+  <!-- 试听播放条（后端取链 + 流式代理，状态可同步到 AMLL Player） -->
+  <audio id="previewAudio" preload="none"></audio>
+  <div class="preview-bar" id="previewBar" style="display:none" aria-label="试听播放条">
+    <img class="pb-cover" id="pbCover" alt="" onerror="this.style.visibility='hidden'">
+    <!-- 动态封面（Apple Music / Spotify Canvas）：有就用它顶掉静态图，点一下开大图浮层 -->
+    <video class="pb-cover" id="pbCoverVid" muted loop playsinline preload="none" style="display:none" title="点开动态封面"></video>
+    <div class="pb-main">
+      <div class="pb-line1">
+        <span class="pb-name" id="pbName">—</span>
+        <span class="pb-badge" id="pbBadge"></span>
+        <span class="pb-amll" id="pbAmll" title="AMLL Player 状态">AMLL</span>
+      </div>
+      <div class="pb-artist" id="pbArtist">—</div>
+      <div class="pb-line2">
+        <span class="pb-time" id="pbCur">0:00</span>
+        <input type="range" class="pb-seek" id="pbSeek" min="0" max="1000" value="0" step="1" aria-label="播放进度">
+        <span class="pb-time" id="pbDur">0:00</span>
+      </div>
+    </div>
+    <div class="pb-actions">
+      <div class="pb-vol">
+        <button class="md-iconbtn md-iconbtn--sm" id="pbMute" title="静音 / 恢复" aria-label="静音">
+          <svg viewBox="0 0 24 24" class="ic" id="pbIconVolUp"><path d="M3 10v4h4l5 4V6L7 10H3zm13.5 2A4.5 4.5 0 0 0 14 8v8a4.5 4.5 0 0 0 2.5-4zM14 4.2v2.1a6.5 6.5 0 0 1 0 11.4v2.1a8.5 8.5 0 0 0 0-15.6z"/></svg>
+          <svg viewBox="0 0 24 24" class="ic" id="pbIconVolMute" style="display:none"><path d="M3 10v4h4l5 4V6L7 10H3zm13.6 2l2.4-2.4 1.4 1.4-2.4 2.4 2.4 2.4-1.4 1.4-2.4-2.4-2.4 2.4-1.4-1.4 2.4-2.4-2.4-2.4 1.4-1.4z"/></svg>
+        </button>
+        <input type="range" class="pb-vol-range" id="pbVol" min="0" max="100" value="100" step="1" aria-label="音量">
+      </div>
+      <button class="md-iconbtn md-iconbtn--sm" id="pbPrev" title="上一首" aria-label="上一首">
+        <svg viewBox="0 0 24 24" class="ic"><path d="M6 6h2v12H6zm3.5 6L18 18V6z"/></svg>
+      </button>
+      <button class="md-iconbtn pb-play" id="pbToggle" title="播放 / 暂停" aria-label="播放或暂停">
+        <svg viewBox="0 0 24 24" class="ic" id="pbIconPlay"><path d="M8 5v14l11-7z"/></svg>
+        <svg viewBox="0 0 24 24" class="ic" id="pbIconPause" style="display:none"><path d="M6 5h4v14H6zm8 0h4v14h-4z"/></svg>
+      </button>
+      <button class="md-iconbtn md-iconbtn--sm" id="pbNext" title="下一首" aria-label="下一首">
+        <svg viewBox="0 0 24 24" class="ic"><path d="M16 6h2v12h-2zM6 18l8.5-6L6 6z"/></svg>
+      </button>
+      <button class="md-iconbtn md-iconbtn--sm" id="pbLt" title="一起听" aria-label="一起听">
+        <svg viewBox="0 0 24 24" class="ic"><path d="M16 11c1.66 0 3-1.34 3-3s-1.34-3-3-3-3 1.34-3 3c0 .35.06.68.17.99L9.9 7.6C9.4 7.24 8.74 7 8 7c-1.66 0-3 1.34-3 3s1.34 3 3 3c.74 0 1.4-.24 1.9-.6l3.27 1.61c-.11.31-.17.64-.17.99 0 1.66 1.34 3 3 3s3-1.34 3-3-1.34-3-3-3c-.74 0-1.4.24-1.9.6l-3.27-1.61c.11-.31.17-.64.17-.99 0-.35-.06-.68-.17-.99l3.27-1.61c.5.36 1.16.6 1.9.6z"/></svg>
+      </button>
+      <button class="md-iconbtn md-iconbtn--sm" id="pbClose" title="关闭" aria-label="关闭试听">
+        <svg viewBox="0 0 24 24" class="ic"><path d="M18.3 5.7L12 12l6.3 6.3-1.4 1.4L10.6 13.4l-6.3 6.3-1.4-1.4L9.2 12 2.9 5.7l1.4-1.4 6.3 6.3z"/></svg>
+      </button>
+    </div>
+  </div>
+
+  <!-- 一起听面板：建房 / 粘贴邀请链接进房 / 成员 / 当前同步歌 / 退出 -->
+  <div class="lt-panel" id="ltPanel" style="display:none" role="dialog" aria-label="一起听">
+    <div class="lt-head">
+      <span class="lt-dot" id="ltDot"></span>
+      <b class="lt-title" id="ltTitle">一起听</b>
+      <button class="md-iconbtn md-iconbtn--sm" id="ltClose" title="关闭" aria-label="关闭一起听面板">
+        <svg viewBox="0 0 24 24" class="ic"><path d="M18.3 5.7L12 12l6.3 6.3-1.4 1.4L10.6 13.4l-6.3 6.3-1.4-1.4L9.2 12 2.9 5.7l1.4-1.4 6.3 6.3z"/></svg>
+      </button>
+    </div>
+    <div class="lt-body" id="ltBody">
+      <div class="lt-idle" id="ltIdle">
+        <p class="lt-hint" id="ltHint">把本机播放器拉进一个「一起听」房间，和好友同步听同一首歌。</p>
+        <div class="lt-row">
+          <button class="md-btn md-btn--primary md-btn--sm" id="ltCreate">创建房间</button>
+          <button class="md-btn md-btn--tonal md-btn--sm" id="ltCreateMulti" title="创建多人一起听房间（私密好友房；需本机正在播放一首网易云歌曲）">创建多人房</button>
+        </div>
+        <div class="lt-row lt-matchrow">
+          <button class="md-btn md-btn--tonal md-btn--sm" id="ltMatchStart" title="调用网易云 /multi/match 开始陌生人随机匹配，匹配成功自动进房">随机匹配</button>
+          <button class="md-btn md-btn--text md-btn--sm" id="ltMatchCancel" title="取消进行中的随机匹配">取消匹配</button>
+          <span class="lt-sub" id="ltMatchHint">最多等待 30s；结果由官方推送，HTTP 侧只能观察是否已进房</span>
+        </div>
+        <div class="lt-row lt-joinrow">
+          <input type="text" class="lt-input" id="ltLink" placeholder="粘贴邀请链接（长链 / 分享文案 / 短链）" aria-label="邀请链接">
+          <button class="md-btn md-btn--tonal md-btn--sm" id="ltJoin">加入</button>
+        </div>
+        <div class="lt-invites" id="ltInvitesBox">
+          <div class="lt-row lt-invites__head">
+            <span class="lt-invites__title">私信邀请</span>
+            <button class="md-btn md-btn--text md-btn--sm" id="ltScanInvites">扫描私信</button>
+          </div>
+          <div class="lt-invites__list" id="ltInvitesList"></div>
+        </div>
+      </div>
+      <div class="lt-room" id="ltRoom" style="display:none">
+        <div class="lt-kind" id="ltKind"></div>
+        <div class="lt-members" id="ltMembers"></div>
+        <div class="lt-now" id="ltNow"></div>
+        <div class="lt-row lt-pushrow" id="ltPushRow" style="display:none">
+          <button class="md-btn md-btn--tonal md-btn--sm" id="ltPush" title="把本机当前播放的网易云歌曲与播放列表推给对端（仅双人房）">推送本地播放</button>
+          <button class="md-btn md-btn--text md-btn--sm" id="ltSyncPlaylist" title="把房间（对面）播放列表同步到本机播放列表，并后台预缓存队列歌曲（仅双人房）">同步对面歌单</button>
+          <span class="lt-sub" id="ltPushHint">对端未上报列表时看不到指令，推送会先补报列表再切歌</span>
+        </div>
+        <!-- 多人房：待播 / 已播队列 + 歌曲操作（推歌 / 切歌 / 点赞 / 置顶 / 移除） -->
+        <div class="lt-multi" id="ltMultiBox" style="display:none">
+          <div class="lt-row lt-multi__head">
+            <span class="lt-invites__title">多人房队列</span>
+            <button class="md-btn md-btn--text md-btn--sm" id="ltMultiAdd" title="把本机正在播放的网易云歌曲加入待播">推歌</button>
+            <button class="md-btn md-btn--text md-btn--sm" id="ltMultiRefresh">刷新</button>
+          </div>
+          <div class="lt-multi__now" id="ltMultiNow"></div>
+          <div class="lt-multi__list" id="ltMultiWait"></div>
+          <div class="lt-multi__sub">已播</div>
+          <div class="lt-multi__list lt-multi__played" id="ltMultiPlayed"></div>
+        </div>
+        <div class="lt-row lt-invite" id="ltInviteRow" style="display:none">
+          <input type="text" class="lt-input" id="ltInviteLink" readonly aria-label="邀请链接">
+          <button class="md-btn md-btn--tonal md-btn--sm" id="ltCopy">复制链接</button>
+        </div>
+        <!-- 邀请好友：拼当前房间邀请链接经私信文本发给指定 uid（或选最近联系人） -->
+        <div class="lt-invitefriend" id="ltInviteFriend">
+          <div class="lt-row">
+            <input type="text" class="lt-input" id="ltInviteUid" placeholder="好友 uid（纯数字）" aria-label="好友 uid" spellcheck="false" inputmode="numeric">
+            <button class="md-btn md-btn--tonal md-btn--sm" id="ltInviteSend">邀请好友</button>
+            <button class="md-btn md-btn--text md-btn--sm" id="ltInviteContacts">最近联系人</button>
+          </div>
+          <div class="lt-invites__list" id="ltInviteContactsList" style="display:none"></div>
+        </div>
+        <!-- 房间聊天（双人房 / 多人房都显示；全部 createElement / textContent 渲染） -->
+        <div class="lt-chat" id="ltChat">
+          <div class="lt-chat__head">
+            <span class="lt-invites__title">房间聊天</span>
+            <span class="lt-chat__status" id="ltChatStatus">未连接</span>
+          </div>
+          <div class="lt-chat__list" id="ltChatList"></div>
+          <div class="lt-row lt-chat__send">
+            <input type="text" class="lt-input" id="ltChatInput" maxlength="100" placeholder="说点什么（最多 100 字）" aria-label="聊天输入">
+            <button class="md-btn md-btn--primary md-btn--sm" id="ltChatSend">发送</button>
+          </div>
+        </div>
+        <div class="lt-row">
+          <button class="md-btn md-btn--danger md-btn--sm" id="ltLeave">退出房间</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- 动态封面大图浮层：点播放条那张封面打开 -->
+  <div class="cover-stage" id="coverStage" style="display:none" role="dialog" aria-modal="true" aria-label="动态封面">
+    <div class="cover-stage__inner">
+      <video id="coverStageVid" muted loop playsinline preload="none" style="display:none"></video>
+      <img id="coverStageImg" alt="">
+      <div class="cover-stage__empty" id="coverStageEmpty" style="display:none">
+        <span>这首歌还没有动态封面</span>
+        <button class="md-btn md-btn--tonal md-btn--sm" id="coverStageFetch">抓取动态封面</button>
+        <span class="cover-stage__sub" id="coverStageSub">需要 Spotify / Apple 凭证，或用 /cover url 塞现成链接</span>
+      </div>
+    </div>
+    <div class="cover-stage__cap">
+      <b id="coverStageName">—</b>
+      <span id="coverStageArtist"></span>
+    </div>
+    <div class="cover-stage__tip">点击空白处关闭 · Esc</div>
+  </div>
+
+  <script src="/js/core.js?v=20261218c"></script>
+  <script src="/js/debug.js?v=20261218c"></script>
+  <script src="/js/list-view.js?v=20261218c"></script>
+  <script type="module" src="/js/list-view.module.mjs?v=20261218c"></script>
+  <script src="/app.js?v=20261219b"></script>
+  <script src="/bili.js?v=20261218c"></script>
+<script src="/js/toolbox.js?v=20261219a"></script>
+  <script>
+  // 对话框增强：点遮罩 / 按 Esc 关闭（不改动 app.js 的显示切换逻辑）
+  document.addEventListener('click', (e) => {
+    const scrim = e.target.closest('[data-close]');
+    if (scrim) document.getElementById(scrim.dataset.close).style.display = 'none';
+  });
+  document.addEventListener('keydown', (e) => {
+    if (e.key !== 'Escape') return;
+    document.querySelectorAll('.md-dialog-wrap').forEach((w) => {
+      if (w.style.display === 'flex') w.style.display = 'none';
+    });
+  });
+  </script>
+</body>
+</html>

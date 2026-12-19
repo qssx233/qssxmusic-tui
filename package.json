@@ -1,0 +1,46 @@
+{
+  "name": "netease-local-downloader",
+  "version": "1.2.0",
+  "description": "网易云音乐本地下载器：搜索、整专辑、批量下载、UNM 解锁变灰歌曲（支持源码启动 / CLI / 程序化调用）",
+  "main": "index.js",
+  "bin": {
+    "netease-cli": "cli/index.js"
+  },
+  "scripts": {
+    "start": "node --disable-warning=DEP0169 cli/index.js",
+    "start:plain": "node --disable-warning=DEP0169 cli/index.js --no-tui",
+    "start:noopen": "node --disable-warning=DEP0169 cli/index.js --no-open",
+    "server": "node --disable-warning=DEP0169 server.js",
+    "cmd:check": "node tools/cmd-encode.js --check",
+    "test": "node --check tools/git-push.js && node --check lib/netease.js && node --check lib/netease-risk.js && node --check lib/amll.js && node --check lib/preview.js && node --check lib/dynamic-cover.js && node --check lib/browser-login.js && node --check lib/song-sync.js && node --check lib/store.js && node --check public/app.js && node --check index.js && node --check server.js && node --check cli/index.js && node --check lib/cli/tui.js && node --check lib/cli/theme.js && node --check lib/cli/commands.js && node --check lib/cli/listen-together.js && node --check lib/cli/catalog.js && node --check lib/cli/help-render.js && node --check lib/cli/correct.js && node --check lib/cli/config-utils.js && node --check lib/cli/complete.js && node --check lib/cli/manual.js && node --check lib/cli/progress.js && node --check lib/server/bili-routes.js && node --check lib/server/log-routes.js && node --check public/js/core.js && node --check public/js/debug.js && node --check lib/queue.js && node --check lib/fm.js && node --check ops/fm/ops.js && node --check lib/audio-cache.js && node --check lib/volume-bridge.js && node --check lib/restart-state.js && node --check lib/hitokoto.js && node --check lib/flac-tail.js && node --check tools/song-sync.js && node --check tools/flac-tail-fix.js && node --check lib/ready.js && node --check tools/open-when-ready.js && node --check tools/cmd-encode.js && node --check app.js && node --check tools/doctor.js && node --check ops/registry.js && node --check ops/index.js && node --check ops/config/get.js && node --check ops/config/set.js && node --check ops/library/list.js && node --check ops/library/remove.js && node --check ops/library/redownload.js && node --check ops/errors/list.js && node --check ops/errors/remove.js && node --check ops/errors/redownload.js && node --check ops/tasks/create.js && node --check ops/tasks/list.js && node --check ops/preview/control.js && node --check transport/events.js && node --check transport/http/config.js && node --check transport/http/library.js && node --check transport/http/tasks.js && node --check transport/http/preview.js && node --check ops/search/query.js && node --check ops/search/platforms.js && node --check ops/netease/album.js && node --check ops/netease/resolve.js && node --check ops/files/list.js && node --check ops/cache/stats.js && node --check ops/sources/list.js && node --check transport/http/search.js && node --check transport/http/system.js && node --check tools/gen-ops.js && node --check lib/listen-together.js && node --check lib/listen-together-invite.js && node --check lib/listen-together-multi.js && node --check lib/listen-together-im.js && node --check ops/listen-together/ops.js && node --check transport/http/listen-together.js && node --check lib/secret-vault.js && node --check lib/maintenance.js && node --check lib/library-tools.js && node --check lib/subscriptions.js && node --check lib/scheduler.js && node --check lib/backup.js && node --check lib/ffmpeg-install.js && node --check ops/maintenance/ops.js && node --check ops/library/tools.js && node --check ops/scheduler/ops.js && node --check ops/config/backup.js && node --check transport/http/maintenance.js && node --check transport/http/scheduler.js && node --check public/js/toolbox.js && node -e \"require('./index.js');console.log('程序化入口 OK')\"",
+    "test:contract": "node --test tests/contract/api.test.js tests/contract/auth.test.js",
+    "test:unit": "node --test tests/unit/core.test.js tests/unit/cli-listen-together.test.js tests/unit/fm.test.js tests/unit/listen-together.test.js tests/unit/listen-together-invite.test.js tests/unit/listen-together-multi.test.js tests/unit/listen-together-im.test.js tests/unit/listen-together-chat.test.js tests/unit/netease-raw.test.js tests/unit/preview-vip.test.js tests/unit/dynamic-cover.test.js tests/unit/secret-vault.test.js tests/unit/features.test.js tests/unit/netease-risk.test.js",
+    "push": "node tools/git-push.js",
+    "doctor": "node tools/doctor.js",
+    "docs:ops": "node tools/gen-ops.js",
+    "docs:ops:check": "node tools/gen-ops.js --check",
+    "guard:lock": "node tools/edit-guard.js lock",
+    "guard:check": "node tools/edit-guard.js check",
+    "guard:unlock": "node tools/edit-guard.js unlock",
+    "doctor:install-ffmpeg": "node tools/doctor.js --install-ffmpeg"
+  },
+  "keywords": [
+    "netease",
+    "music",
+    "downloader",
+    "unm",
+    "cli"
+  ],
+  "license": "MIT",
+  "dependencies": {
+    "@unblockneteasemusic/server": "^0.28.0",
+    "express": "^5.3.0",
+    "NeteaseCloudMusicApi": "^4.34.1"
+  },
+  "optionalDependencies": {
+    "@yxim/nim-web-sdk": "^9.21.20"
+  },
+  "engines": {
+    "node": ">=18.15.0"
+  }
+}

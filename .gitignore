@@ -1,0 +1,30 @@
+# ---------- 依赖 ----------
+/node_modules/
+# 项目内便携版 Node（启动CLI版.cmd 优先使用，修复 Node 24.15.0 Windows 0xC0000409 崩溃）
+/runtime/
+
+# ---------- 运行数据（体积大，且含用户凭证 / 个人音乐库，绝不入库）----------
+/data/
+/output/
+/trash/
+/resourcepacks/
+/references/
+
+# ---------- 工具 / 编辑器 ----------
+/.workbuddy/
+/.vscode/
+/.idea/
+.DS_Store
+Thumbs.db
+desktop.ini
+
+# ---------- 临时 / 备份 / 日志 ----------
+*.log
+*.bak
+*.tmp
+*.part
+*.part.mp4
+*.src
+npm-debug.log*
+.env
+.env.*
