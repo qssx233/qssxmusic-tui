@@ -8,6 +8,7 @@
 
 - 变更：根目录 `LICENSE` 由远端仓库自带的 GPL-3.0 换成 MIT 全文（`Copyright (c) 2026 qssx`），与 `package.json` 的 `"license": "MIT"` 保持一致。
 - 变更：`tools/git-push.js` 默认提交说明由 `chore: 同步源码与文档（时间戳）` 改为固定的 `chore: 同步源码与文档`，不再自动拼括号/时间；需要别的说明用 `-m` 传。
+- 修复：`tools/git-push.js` 白名单漏了 `LICENSE`，第一次提交许可证改动时没被暂存进去 → 已补进 `ALLOW` 与 `--help`，重新提交推送后远端 `LICENSE` 为 MIT 全文。
 
 ## 2026-12-19 — 修复：专辑核对 `--out` 给目录时报告生成失败（EISDIR，9 分钟核对白跑）
 

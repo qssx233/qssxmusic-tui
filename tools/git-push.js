@@ -35,6 +35,7 @@ const GIT = process.platform === 'win32' ? 'git' : 'git';
 // ---------- 白名单：只有这些路径允许进入版本库 ----------
 const ALLOW = [
   '.gitignore',
+  'LICENSE',
   'package.json',
   'package-lock.json',
   'README.md',
@@ -127,7 +128,7 @@ function printHelp() {
   node tools/git-push.js --email <addr>     指定提交作者邮箱（默认：私人邮箱时换 noreply）
   node tools/git-push.js --keep-email       不替换提交作者邮箱
 
-白名单（只有这些会进版本库）：.gitignore / package*.json / README.md / todo list.md / app.js /
+白名单（只有这些会进版本库）：.gitignore / LICENSE / package*.json / README.md / todo list.md / app.js /
 index.js / server.js / 根目录 *.cmd / amll extension / cli / docs / lib / ops / public / tests / tools / transport
 黑名单（出现即中止）：data/ output/ trash/ runtime/ node_modules/ .workbuddy/ references/ resourcepacks/、
 *.log / *.bak / *.tmp / .env / 密钥文件 / 状态与账号 json。

@@ -12,7 +12,8 @@
 
 ### 验证
 - `node --check tools/git-push.js` 通过；`LICENSE` 首行为 `MIT License`。
-- `node tools/git-push.js -m "chore: 许可证统一为 MIT"` 提交并推送到 `origin/main`（提交 `HEAD` 与 `origin/main` 一致，作者 `qssx <qssx@users.noreply.github.com>`）。
+- 第一次 `node tools/git-push.js -m "chore: 许可证统一为 MIT"` 推送后复核 `git show origin/main:LICENSE` 仍是 GPL：白名单 `ALLOW` 里没有 `LICENSE`，`git add -A -- <ALLOW>` 没把它暂存进去。修法：`ALLOW` 与 `--help` 白名单文案补上 `LICENSE`，再跑 `-m "fix: 推送白名单补上 LICENSE，完成许可证改为 MIT"` 提交并推送。
+- 复核：`git show origin/main:LICENSE` 首行 `MIT License`、`origin/main:package.json` 为 `"license": "MIT"`；`git rev-parse HEAD` 与 `origin/main` 一致，工作区干净，作者 `qssx <qssx@users.noreply.github.com>`。
 - 已推送的旧提交说明保持原样（如 `chore: 合并远端初始提交（LICENSE）`）；要一起去括号需重写历史并 force push，未做。
 
 ## 2026-12-19 — 修复：专辑核对 `--out` 给目录时报告生成失败（EISDIR，9 分钟核对白跑）
