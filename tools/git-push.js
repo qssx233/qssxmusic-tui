@@ -359,8 +359,8 @@ function main() {
   if (!opt.dryRun) {
     const hasStaged = gitOk(['diff', '--cached', '--quiet']).ok === false;
     if (hasStaged) {
-      const stamp = new Date().toLocaleString('zh-CN', { hour12: false }).replace(/[/]/g, '-');
-      const msg = opt.message || `chore: 同步源码与文档（${stamp}）`;
+      // 提交说明保持干净：不自动拼括号 / 时间戳，默认就这一句（需要别的用 -m 传）
+      const msg = opt.message || 'chore: 同步源码与文档';
       const env = commitEmail && commitEmail !== emailNow ? { GIT_AUTHOR_EMAIL: commitEmail, GIT_COMMITTER_EMAIL: commitEmail } : {};
       if (commitEmail && commitEmail !== emailNow) console.log(`  [邮箱] 提交作者邮箱改用 ${commitEmail}（原 ${emailNow} 属于私人邮箱，避免随提交公开）`);
       const r = gitOk(['commit', '-m', msg], { env });

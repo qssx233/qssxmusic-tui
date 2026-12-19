@@ -4,6 +4,17 @@
 
 格式：条目按时间倒序（最新在最上），每条以 `## YYYY-MM-DD — 标题` 开头，正文按「新增 / 变更 / 修复 / 移除 / 文档 / 测试」分节，修 bug 写清「现象 → 原因 → 修法」。后续每次改动须同时更新本文件与 CHANGELOG.md，规范见 [README.md](./README.md)「变更记录规范」。
 
+## 2026-12-19 — 许可证统一为 MIT，推送脚本默认提交说明去掉括号
+
+### 变更
+- **`LICENSE`**：合并远端初始提交时带进来的是 GPL-3.0（674 行），但 `package.json` 一直写的是 `"license": "MIT"` → 换为标准 MIT 全文（`Copyright (c) 2026 qssx`，21 行），与 `package.json` 对齐；README / 文档没有其它 GPL/MIT 表述需要改（`rg -i "GPL|MIT License|license"` 只命中 `package.json:34`）。
+- **`tools/git-push.js`**：默认提交说明 `chore: 同步源码与文档（${stamp}）` → 固定 `chore: 同步源码与文档`，去掉自动拼的括号与时间戳（用户要求提交说明不带括号内容）；自定义说明仍走 `-m`。
+
+### 验证
+- `node --check tools/git-push.js` 通过；`LICENSE` 首行为 `MIT License`。
+- `node tools/git-push.js -m "chore: 许可证统一为 MIT"` 提交并推送到 `origin/main`（提交 `HEAD` 与 `origin/main` 一致，作者 `qssx <qssx@users.noreply.github.com>`）。
+- 已推送的旧提交说明保持原样（如 `chore: 合并远端初始提交（LICENSE）`）；要一起去括号需重写历史并 force push，未做。
+
 ## 2026-12-19 — 修复：专辑核对 `--out` 给目录时报告生成失败（EISDIR，9 分钟核对白跑）
 
 ### 现象 / 原因

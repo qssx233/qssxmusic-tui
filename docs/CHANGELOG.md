@@ -4,6 +4,11 @@
 
 格式：条目按时间倒序（最新在最上），每条 `## YYYY-MM-DD — 标题` 下用「新增 / 变更 / 修复 / 移除 / 文档」列要点，修 bug 写清「现象 → 原因 → 修法」。后续每次改动须同时更新本文件与 work-log.md，规范见 [README.md](./README.md)「变更记录规范」。
 
+## 2026-12-19 — 许可证统一为 MIT，推送脚本默认提交说明去掉括号
+
+- 变更：根目录 `LICENSE` 由远端仓库自带的 GPL-3.0 换成 MIT 全文（`Copyright (c) 2026 qssx`），与 `package.json` 的 `"license": "MIT"` 保持一致。
+- 变更：`tools/git-push.js` 默认提交说明由 `chore: 同步源码与文档（时间戳）` 改为固定的 `chore: 同步源码与文档`，不再自动拼括号/时间；需要别的说明用 `-m` 传。
+
 ## 2026-12-19 — 修复：专辑核对 `--out` 给目录时报告生成失败（EISDIR，9 分钟核对白跑）
 
 - 现象：`专辑核对` 跑完扫描/损坏检测/联网比对（约 9 分钟）后报 `make-report.js 执行失败（退出码 1）`，错误 `EISDIR: illegal operation on a directory, open 'E:\音乐\report'`。
