@@ -5,11 +5,21 @@
  *      第三个参数是 file-integrity.js 的输出；不给就只出专辑核对部分。
  */
 const fs = require('fs');
+const path = require('path');
 
 const IN = process.argv[2];
-const OUT = process.argv[3];
+let OUT = process.argv[3];
 const INTEG_PATH = process.argv[4];
 const j = JSON.parse(fs.readFileSync(IN, 'utf8'));
+// OUT 允许是目录（如 --out=E:\音乐\report）：自动在目录里生成 专辑核对报告-<音乐目录名>.html，
+// 以前直接 writeFileSync 目录会 EISDIR 失败（整轮 9 分钟的核对白跑）。
+if (OUT && fs.existsSync(OUT) && fs.statSync(OUT).isDirectory()) {
+  const rootName = path.basename(String(j.root || '').replace(/[\\/]+$/, '')) || '音乐库';
+  OUT = path.join(OUT, `专辑核对报告-${rootName}.html`);
+} else if (OUT) {
+  const outDir = path.dirname(OUT);
+  if (outDir && !fs.existsSync(outDir)) fs.mkdirSync(outDir, { recursive: true });
+}
 const R = j.results || [];
 const ROOT_LABEL = j.root || '音乐库';
 

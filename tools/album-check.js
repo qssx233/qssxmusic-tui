@@ -15,6 +15,7 @@
  *   node tools/album-check.js "E:\音乐" --only-integrity   # 只查坏文件，不联网比对
  *   node tools/album-check.js "E:\音乐" --no-open          # 生成完不自动打开报告
  *   node tools/album-check.js "E:\音乐" --out=报告.html
+ *   node tools/album-check.js "E:\音乐" --out=E:\音乐\report          # 给目录也行：写到 <目录>\专辑核对报告-<音乐目录名>.html
  *
  * 也可以直接把文件夹拖到「专辑核对.cmd」上，或双击后按提示选序号 / 粘贴路径 / 按 b 弹选择框。
  */
@@ -461,15 +462,43 @@ async function main() {
   const wantAudit = mode.id !== 'integrity';
   const deep = mode.id === 'deep';
 
-  // 报告默认放音乐目录下；目录不可写（只读盘/网络盘）就退回 data/reports/
-  let REPORT_PATH = OUT_OPT ? expandPath(OUT_OPT) : path.join(MUSIC_ROOT, '专辑核对报告.html');
-  if (!OUT_OPT && !canWrite(MUSIC_ROOT)) {
-    REPORT_PATH = path.join(DATA_DIR, 'reports', `专辑核对报告-${path.basename(MUSIC_ROOT) || 'root'}-${stamp()}.html`);
-    try { fs.mkdirSync(path.dirname(REPORT_PATH), { recursive: true }); } catch (e) { /* 写文件那步会报错 */ }
-    log(`${C.yellow}该目录不可写，报告改放：${REPORT_PATH}${C.reset}`);
-  }
-
   const rootName = path.basename(MUSIC_ROOT) || MUSIC_ROOT;
+  // 报告路径：默认放音乐目录下；--out 既可以是「报告文件」，也可以是「目录」
+  // （已存在的目录 / 以 \ 或 / 结尾 / 没有扩展名的新路径）——目录时写到 <目录>/专辑核对报告-<目录名>.html，
+  // 两个音乐目录共用一个输出目录也不会互相覆盖。以前直接把目录传给 make-report.js 会 EISDIR 失败。
+  let REPORT_PATH;
+  if (!OUT_OPT) {
+    REPORT_PATH = path.join(MUSIC_ROOT, '专辑核对报告.html');
+    if (!canWrite(MUSIC_ROOT)) {
+      REPORT_PATH = path.join(DATA_DIR, 'reports', `专辑核对报告-${rootName}-${stamp()}.html`);
+      try { fs.mkdirSync(path.dirname(REPORT_PATH), { recursive: true }); } catch (e) { /* 写文件那步会报错 */ }
+      log(`${C.yellow}该目录不可写，报告改放：${REPORT_PATH}${C.reset}`);
+    }
+  } else {
+    try {
+      const p0 = expandPath(OUT_OPT);
+      let isDirTarget = /[\\/]$/.test(OUT_OPT);
+      let exists = false;
+      try {
+        const st = fs.statSync(p0);
+        exists = true;
+        if (st.isDirectory()) isDirTarget = true;
+      } catch (e) { /* 不存在：末尾带斜杠才当目录，否则当文件 */ }
+      if (!exists && !isDirTarget) {
+        // 没有扩展名的新路径：按目录处理更符合直觉（如 --out=E:\音乐\report），有 .html/.htm 才当文件
+        if (!path.extname(p0)) isDirTarget = true;
+      }
+      REPORT_PATH = isDirTarget ? path.join(p0, `专辑核对报告-${rootName}.html`) : p0;
+      const outDir = path.dirname(REPORT_PATH);
+      if (outDir && !fs.existsSync(outDir)) fs.mkdirSync(outDir, { recursive: true });
+      if (fs.existsSync(REPORT_PATH) && fs.statSync(REPORT_PATH).isDirectory()) {
+        throw new Error(`“${REPORT_PATH}” 是一个已存在的目录（已按目录处理仍冲突）`);
+      }
+    } catch (e) {
+      fail(`报告输出位置不可用：${OUT_OPT}（${e.message}）`);
+      process.exit(1);
+    }
+  }
   const headRows = [
     ['目录', `${C.bold}${clip(MUSIC_ROOT, WIDTH() - 10)}${C.reset}`],
     ['模式', `${C.bold}${mode.label}${C.reset}${C.gray} — ${mode.intro}${C.reset}`],

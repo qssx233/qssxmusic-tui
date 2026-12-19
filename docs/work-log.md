@@ -4,6 +4,23 @@
 
 格式：条目按时间倒序（最新在最上），每条以 `## YYYY-MM-DD — 标题` 开头，正文按「新增 / 变更 / 修复 / 移除 / 文档 / 测试」分节，修 bug 写清「现象 → 原因 → 修法」。后续每次改动须同时更新本文件与 CHANGELOG.md，规范见 [README.md](./README.md)「变更记录规范」。
 
+## 2026-12-19 — 修复：专辑核对 `--out` 给目录时报告生成失败（EISDIR，9 分钟核对白跑）
+
+### 现象 / 原因
+- 日志：`专辑核对（#4）失败（退出码 1） · 551.4s` → `make-report.js 执行失败（退出码 1）` → `Error: EISDIR: illegal operation on a directory, open 'E:\音乐\report'`（`errno -4068`）。任务 #4（`E:\音乐\单专`）扫描、深查损坏、联网比对都已完成（`data/integrity-20261219-bd3e4952.json` 62 KB、`data/album-audit-20261219-bd3e4952.json` 8.7 KB），只死在最后一步生成报告。
+- 原因：`tools/album-check.js` 里 `REPORT_PATH = OUT_OPT ? expandPath(OUT_OPT) : …` 把 `--out=E:\音乐\report` 原样当报告文件名传给 `make-report.js`，而该路径是用户建的目录（15:09 创建）→ `fs.writeFileSync(OUT, html)` 对目录写入抛 EISDIR；而且没有任何提前校验，要等第 4 步才炸。
+
+### 修复
+- `tools/album-check.js`：把报告路径解析挪到开跑前的独立逻辑（`rootName` 提前算）——`--out` 没给 → 原默认（音乐目录下 `专辑核对报告.html`，不可写退回 `data/reports/专辑核对报告-<目录名>-<时间>.html`）；给了 `--out` → 已存在目录 / 以 `\`、`/` 结尾 / 无扩展名的新路径都按**目录**处理：`mkdir -p` 后写到 `<目录>/专辑核对报告-<rootName>.html`；否则按文件处理并补建父目录；解析失败 / 目标仍是目录 → `fail('报告输出位置不可用：…')` 并 `process.exit(1)`（开跑前即失败，不再白跑）。头部用法注释补 `--out=E:\音乐\report` 示例。
+- `tools/make-report.js`：`const OUT` 改 `let OUT`；若 `OUT` 是已存在目录 → 用 `j.root` 的 basename 拼 `专辑核对报告-<目录名>.html`；`OUT` 为文件时父目录不存在自动 `mkdirSync(recursive)`（直接调用也不会 EISDIR / ENOENT）。
+- 文档：`README.md` 参数表 `--out=路径` 行、`docs/cli.md` `/albumcheck` 行补「可以是文件，也可以是目录」说明。
+
+### 验证
+- `runtime/node-v24.24.0-win-x64/node.exe --check tools/album-check.js tools/make-report.js` 通过。
+- `make-report.js data/album-audit-20261219-bd3e4952.json "E:\音乐\report" data/integrity-20261219-bd3e4952.json` → 退出码 0，生成 `E:\音乐\report\专辑核对报告-单专.html`（53944 字节，15:39:25）。
+- `album-check.js "E:\音乐\单专" --only-integrity --reuse-integrity --out="E:\音乐\report"` → 退出码 0，损坏清单写到 `E:\音乐\report\坏文件清单-20261219.txt`（38994 字节）。
+- 任务 #5（`E:\音乐\歌手`，PID 42508）仍在跑 `file-integrity`，其旧进程走到第 4 步时才启动 `make-report.js` 子进程，会直接用磁盘上已修好的版本，目录兜底生效（报告写到 `E:\音乐\report\专辑核对报告-歌手.html`；旧进程摘要里的报告路径仍显示目录本身，属显示问题）。
+
 ## 2026-12-19 — 新增：安全推送脚本 `tools/git-push.js` / `推送代码.cmd`，并清理源码与文档里的个人隐私
 
 ### 新增
@@ -29,7 +46,8 @@
 - 清理后 `node tools/git-push.js --dry-run`：工作区 0 命中（清理前此步曾命中 index 旧版本 23 处，因此 dry-run 改为直接读工作区文件），历史扫描在重建前报 66 处；重建后 `--dry-run` 通过。
 - `node --test tests/unit/listen-together-im.test.js tests/unit/listen-together-invite.test.js tests/unit/listen-together-multi.test.js` → 88 pass / 0 fail。
 - `node tools/cmd-encode.js --check` → 6 个 .cmd 全合规（`推送代码.cmd` 506B / CRLF）。
-- 本地临时裸仓库端到端实测：`--remote <临时 bare 仓库>` 首次推送成功（`main -> main`），再改一处文件推送成功；`git log` 作者邮箱为 noreply；远端树里无 `data/`、`output/`、`runtime/`、`trash/` 等目录。
+- 本地临时裸仓库端到端实测：`--remote <临时 bare 仓库>` 首次推送成功（`main -> main`），再改一处文件推送成功（默认生成的提交说明、增量提交）；`git log` 作者邮箱为 noreply；远端树 241→242 个文件，无 `data/`、`output/`、`runtime/`、`trash/` 等目录；随后造一个含 `C:/Users/<名>/…` 的临时文档，脚本报 1 处 `[Windows 个人目录]` 命中、退出码 1、暂存区清空、未产生新提交（临时文件与临时裸仓库测完已清理）。最后 `git reset --hard` 回干净提交、`git remote remove origin`，`--dry-run --no-push` 退出码 0。
+- 顺带把本仓库的 `user.email` 设为 `qssx@users.noreply.github.com`（`--local`，只影响此仓库，之后手敲 `git commit` 也不会带私人邮箱）。
 
 ## 2026-12-19 — 清理：项目内不用的文件移入 `trash/`（data 一次性产物 + 根目录残留 + 无关材质包）
 

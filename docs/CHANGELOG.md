@@ -4,6 +4,13 @@
 
 格式：条目按时间倒序（最新在最上），每条 `## YYYY-MM-DD — 标题` 下用「新增 / 变更 / 修复 / 移除 / 文档」列要点，修 bug 写清「现象 → 原因 → 修法」。后续每次改动须同时更新本文件与 work-log.md，规范见 [README.md](./README.md)「变更记录规范」。
 
+## 2026-12-19 — 修复：专辑核对 `--out` 给目录时报告生成失败（EISDIR，9 分钟核对白跑）
+
+- 现象：`专辑核对` 跑完扫描/损坏检测/联网比对（约 9 分钟）后报 `make-report.js 执行失败（退出码 1）`，错误 `EISDIR: illegal operation on a directory, open 'E:\音乐\report'`。
+- 原因：`--out=` 被当成报告文件名直接传给 `make-report.js`，而用户给的是目录（`E:\音乐\report` 是已存在的文件夹）→ `fs.writeFileSync(目录)` 抛 EISDIR，且路径校验拖到第 4 步才发生。
+- 修法：`tools/album-check.js` 在开跑前就解析报告路径——`--out` 是已存在目录 / 以 `\`、`/` 结尾 / 无扩展名的新路径时，按目录处理，写到 `<目录>/专辑核对报告-<音乐目录名>.html`（两个音乐目录共用输出目录也不会互相覆盖），父目录不存在自动创建、不可用立刻报错退出；`tools/make-report.js` 自身也兜底：`OUT` 是目录时自动在目录内生成 `专辑核对报告-<音乐目录名>.html`。README / `docs/cli.md` 同步说明。
+- 验证：用 `单专` 已有的 `album-audit-20261219-bd3e4952.json` + `integrity-…json` 直接跑 `make-report.js … E:\音乐\report` → 生成 `E:\音乐\report\专辑核对报告-单专.html`（53.9 KB）；`album-check.js "E:\音乐\单专" --only-integrity --reuse-integrity --out=E:\音乐\report` 退出码 0、清单落在 `E:\音乐\report\`；正在后台跑的 `歌手` 任务（旧代码进程）失败在第 4 步时会调用新的 `make-report.js`，目录兜底同样生效。
+
 ## 2026-12-19 — 新增：安全推送脚本 `tools/git-push.js` / `推送代码.cmd`，并清理源码与文档里的个人隐私
 
 - 新增（安全推送）：`tools/git-push.js`（`npm run push` / 双击 `推送代码.cmd`）——只按白名单 `git add` 源码、文档、脚本与测试；`data/ output/ trash/ runtime/ node_modules/ .workbuddy/ references/ resourcepacks/`、`*.log/*.bak/*.tmp`、`.env`、密钥、账号/状态 json 一律黑名单拦截；对「暂存内容」和「本次要推送的历史提交」逐行做隐私扫描（`vault:v1:` 密文、长 cookie/token、JWT、私钥、云 API key、`C:\Users\<真实用户名>`、OneDrive 路径、已知个人 UID/昵称、私人邮箱），命中即取消暂存并中止；提交作者是 qq/163 等私人邮箱时自动改用 `@users.noreply.github.com`；最后 `git push -u origin main`。支持 `--dry-run`、`-m`、`--remote <url>`、`--branch`、`--no-push`、`--email`、`--keep-email`。
