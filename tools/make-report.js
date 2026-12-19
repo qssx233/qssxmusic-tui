@@ -11,11 +11,13 @@ const IN = process.argv[2];
 let OUT = process.argv[3];
 const INTEG_PATH = process.argv[4];
 const j = JSON.parse(fs.readFileSync(IN, 'utf8'));
-// OUT 允许是目录（如 --out=E:\音乐\report）：自动在目录里生成 专辑核对报告-<音乐目录名>.html，
+// OUT 允许是目录（如 --out=E:\音乐\report）：自动在目录里生成 专辑核对报告-<指纹>.html，
 // 以前直接 writeFileSync 目录会 EISDIR 失败（整轮 9 分钟的核对白跑）。
+// 指纹取 audit 文件名末尾的目录指纹（album-audit-<日期>-<8位hex>.json），不同音乐目录共用输出目录也不会互相覆盖。
 if (OUT && fs.existsSync(OUT) && fs.statSync(OUT).isDirectory()) {
-  const rootName = path.basename(String(j.root || '').replace(/[\\/]+$/, '')) || '音乐库';
-  OUT = path.join(OUT, `专辑核对报告-${rootName}.html`);
+  const m = /-([0-9a-f]{6,12})\.json$/i.exec(String(IN || ''));
+  const tag = (m && m[1]) || path.basename(String(j.root || '').replace(/[\\/]+$/, '')) || '音乐库';
+  OUT = path.join(OUT, `专辑核对报告-${tag}.html`);
 } else if (OUT) {
   const outDir = path.dirname(OUT);
   if (outDir && !fs.existsSync(outDir)) fs.mkdirSync(outDir, { recursive: true });

@@ -12,14 +12,14 @@
 
 ### 修复
 - `tools/album-check.js`：把报告路径解析挪到开跑前的独立逻辑（`rootName` 提前算）——`--out` 没给 → 原默认（音乐目录下 `专辑核对报告.html`，不可写退回 `data/reports/专辑核对报告-<目录名>-<时间>.html`）；给了 `--out` → 已存在目录 / 以 `\`、`/` 结尾 / 无扩展名的新路径都按**目录**处理：`mkdir -p` 后写到 `<目录>/专辑核对报告-<rootName>.html`；否则按文件处理并补建父目录；解析失败 / 目标仍是目录 → `fail('报告输出位置不可用：…')` 并 `process.exit(1)`（开跑前即失败，不再白跑）。头部用法注释补 `--out=E:\音乐\report` 示例。
-- `tools/make-report.js`：`const OUT` 改 `let OUT`；若 `OUT` 是已存在目录 → 用 `j.root` 的 basename 拼 `专辑核对报告-<目录名>.html`；`OUT` 为文件时父目录不存在自动 `mkdirSync(recursive)`（直接调用也不会 EISDIR / ENOENT）。
+- `tools/make-report.js`：`const OUT` 改 `let OUT`；若 `OUT` 是已存在目录 → 取 audit 文件名末尾的目录指纹（`album-audit-<日期>-<8位hex>.json` → hex；没有则退 `j.root` basename）拼 `专辑核对报告-<指纹>.html`（最初按 `j.root` basename 拼，实测两份 audit 的 `root` 都是 `E:\音乐` 会撞名，故改用指纹）；`OUT` 为文件时父目录不存在自动 `mkdirSync(recursive)`（直接调用也不会 EISDIR / ENOENT）。
 - 文档：`README.md` 参数表 `--out=路径` 行、`docs/cli.md` `/albumcheck` 行补「可以是文件，也可以是目录」说明。
 
 ### 验证
 - `runtime/node-v24.24.0-win-x64/node.exe --check tools/album-check.js tools/make-report.js` 通过。
-- `make-report.js data/album-audit-20261219-bd3e4952.json "E:\音乐\report" data/integrity-20261219-bd3e4952.json` → 退出码 0，生成 `E:\音乐\report\专辑核对报告-单专.html`（53944 字节，15:39:25）。
+- `make-report.js data/album-audit-20261219-bd3e4952.json "E:\音乐\report\专辑核对报告-单专.html" data/integrity-20261219-bd3e4952.json` → 退出码 0，生成 `E:\音乐\report\专辑核对报告-单专.html`（53944 字节）；`… "E:\音乐\report" …`（传目录）→ 自动落到 `E:\音乐\report\专辑核对报告-bd3e4952.html` 同逻辑分支（首次实测传目录生成过 `专辑核对报告-音乐.html`，因撞名改为指纹命名后已把旧命名文件移出）。
 - `album-check.js "E:\音乐\单专" --only-integrity --reuse-integrity --out="E:\音乐\report"` → 退出码 0，损坏清单写到 `E:\音乐\report\坏文件清单-20261219.txt`（38994 字节）。
-- 任务 #5（`E:\音乐\歌手`，PID 42508）仍在跑 `file-integrity`，其旧进程走到第 4 步时才启动 `make-report.js` 子进程，会直接用磁盘上已修好的版本，目录兜底生效（报告写到 `E:\音乐\report\专辑核对报告-歌手.html`；旧进程摘要里的报告路径仍显示目录本身，属显示问题）。
+- 任务 #5（`E:\音乐\歌手`，PID 42508）仍在跑 `file-integrity`，其旧进程走到第 4 步时才启动 `make-report.js` 子进程，会直接用磁盘上已修好的版本，目录兜底生效（报告写到 `E:\音乐\report\专辑核对报告-5188d9fc.html`；旧进程摘要里的报告路径仍显示目录本身，属显示问题）。
 
 ## 2026-12-19 — 新增：安全推送脚本 `tools/git-push.js` / `推送代码.cmd`，并清理源码与文档里的个人隐私
 

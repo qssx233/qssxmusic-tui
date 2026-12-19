@@ -8,8 +8,8 @@
 
 - 现象：`专辑核对` 跑完扫描/损坏检测/联网比对（约 9 分钟）后报 `make-report.js 执行失败（退出码 1）`，错误 `EISDIR: illegal operation on a directory, open 'E:\音乐\report'`。
 - 原因：`--out=` 被当成报告文件名直接传给 `make-report.js`，而用户给的是目录（`E:\音乐\report` 是已存在的文件夹）→ `fs.writeFileSync(目录)` 抛 EISDIR，且路径校验拖到第 4 步才发生。
-- 修法：`tools/album-check.js` 在开跑前就解析报告路径——`--out` 是已存在目录 / 以 `\`、`/` 结尾 / 无扩展名的新路径时，按目录处理，写到 `<目录>/专辑核对报告-<音乐目录名>.html`（两个音乐目录共用输出目录也不会互相覆盖），父目录不存在自动创建、不可用立刻报错退出；`tools/make-report.js` 自身也兜底：`OUT` 是目录时自动在目录内生成 `专辑核对报告-<音乐目录名>.html`。README / `docs/cli.md` 同步说明。
-- 验证：用 `单专` 已有的 `album-audit-20261219-bd3e4952.json` + `integrity-…json` 直接跑 `make-report.js … E:\音乐\report` → 生成 `E:\音乐\report\专辑核对报告-单专.html`（53.9 KB）；`album-check.js "E:\音乐\单专" --only-integrity --reuse-integrity --out=E:\音乐\report` 退出码 0、清单落在 `E:\音乐\report\`；正在后台跑的 `歌手` 任务（旧代码进程）失败在第 4 步时会调用新的 `make-report.js`，目录兜底同样生效。
+- 修法：`tools/album-check.js` 在开跑前就解析报告路径——`--out` 是已存在目录 / 以 `\`、`/` 结尾 / 无扩展名的新路径时，按目录处理，写到 `<目录>/专辑核对报告-<音乐目录名>.html`（两个音乐目录共用输出目录也不会互相覆盖），父目录不存在自动创建、不可用立刻报错退出；`tools/make-report.js` 自身也兜底：`OUT` 是目录时自动在目录内生成 `专辑核对报告-<目录指纹>.html`（指纹取 audit 文件名末尾 8 位 hex，不同音乐目录共用输出目录也不会互相覆盖）。README / `docs/cli.md` 同步说明。
+- 验证：用 `单专` 已有的 `album-audit-20261219-bd3e4952.json` + `integrity-…json` 跑 `make-report.js … "E:\音乐\report\专辑核对报告-单专.html"` → 生成 `E:\音乐\report\专辑核对报告-单专.html`（53.9 KB）；`album-check.js "E:\音乐\单专" --only-integrity --reuse-integrity --out=E:\音乐\report` 退出码 0、坏文件清单落在 `E:\音乐\report\`；`make-report.js` 传目录（`… "E:\音乐\report"`）也会自动落到目录内。正在后台跑的 `歌手` 任务（旧代码进程）走到第 4 步时会调用新的 `make-report.js`，目录兜底生效，报告写到 `E:\音乐\report\专辑核对报告-5188d9fc.html`。
 
 ## 2026-12-19 — 新增：安全推送脚本 `tools/git-push.js` / `推送代码.cmd`，并清理源码与文档里的个人隐私
 
