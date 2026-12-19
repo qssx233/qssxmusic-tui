@@ -1,4 +1,4 @@
-# 网易云音乐本地下载器
+# 本地下载器
 
 一个带简单 Web UI 的本地音乐下载工具。参考 [HyPlayer](https://github.com/HyPlayer/HyPlayer) 与 [HyPlayer.NeteaseProvider](https://github.com/HyPlayer/HyPlayer.NeteaseProvider) 的 API 机制实现，底层 API 来自 NeteaseCloudMusicApi，变灰/无版权歌曲由 UnblockNeteaseMusic（UNM）兜底换源。
 
